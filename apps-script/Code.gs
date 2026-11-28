@@ -277,6 +277,17 @@ function testCustomerWhatsApp() {
   const ok = sendWhatsAppTo(phone, '✅ تجربة من NAY ART: رسايل الواتساب للعملاء شغالة.\n' + DASHBOARD_URL);
   console.log('sent ok: ' + ok);
 }
+/** TextMeBot connection page (status + QR to link the WhatsApp number), fetched on the server so the key never reaches the browser. */
+function whatsappStatus() {
+  const key = cfg('TEXTMEBOT_KEY'); if (!key) return { ok: false, error: 'no_key' };
+  const r = UrlFetchApp.fetch('https://api.textmebot.com/status.php?apikey=' + encodeURIComponent(key), { muteHttpExceptions: true, followRedirects: true });
+  const html = String(r.getContentText() || '').split(key).join('');
+  const imgs = (html.match(/<img[^>]+src=["']([^"']+)["']/gi) || []).map(function (t) { return t.replace(/^.*src=["']/i, '').replace(/["']$/, ''); });
+  const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400);
+  return { ok: true, code: r.getResponseCode(), text: text, images: imgs.slice(0, 3).map(function (u) { return u.indexOf('data:') === 0 ? u : (u.indexOf('http') === 0 ? u : 'https://api.textmebot.com/' + u.replace(/^\//, '')); }), connected: /connected/i.test(text) && !/disconnected|not connected/i.test(text) };
+}
+/** Run from the editor: shows what the TextMeBot connection page says (no key is logged). */
+function testWhatsAppStatus() { const s = whatsappStatus(); console.log('HTTP ' + s.code + ' | connected: ' + s.connected + ' | ' + s.text); console.log('images: ' + (s.images || []).map(function (u) { return u.slice(0, 60) + '… (' + u.length + ' chars)'; }).join(' , ')); }
 function messageCustomer(o, hasCustom) {
   if (String(cfg('CUSTOMER_WHATSAPP') || 'on').toLowerCase() === 'off') return;
   const c = o.customer || {}, ar = o.lang === 'ar', first = String(c.name || '').trim().split(/\s+/)[0] || '';

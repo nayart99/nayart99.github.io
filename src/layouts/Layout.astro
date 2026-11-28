@@ -21,7 +21,7 @@ const store = {
   lang,
   base: href(lang, '/'),
   t: STRINGS[lang],
-  products: products.map((p) => ({ slug: p.slug, name: pick(p.name, lang), img: p.images.finished, price: p.price, sold_out: !!p.sold_out, ...(p.sale_until ? { sale_until: p.sale_until, regular_price: p.regular_price, regular_compare: p.regular_compare } : {}) })),
+  products: products.map((p) => ({ slug: p.slug, name: pick(p.name, lang), name_en: pick(p.name, 'en'), img: p.images.finished, price: p.price, sold_out: !!p.sold_out, ...(p.sale_until ? { sale_until: p.sale_until, regular_price: p.regular_price, regular_compare: p.regular_compare } : {}) })),
   offer: deal ? { slug: deal.slug, name: pick(deal.name, lang), img: deal.images.finished, num: deal.images.numbered, price: deal.price, was: deal.compare_price, until: deal.sale_until, label: pick(deal.sale.label, lang) || '', url: href(lang, `/products/${deal.slug}`) } : null,
   settings: {
     delivery_fee: settings.delivery_fee,

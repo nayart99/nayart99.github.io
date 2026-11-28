@@ -970,50 +970,65 @@ if (payPage) {
   const pt = (a, r) => [Math.sin(a * Math.PI / 180) * r, -Math.cos(a * Math.PI / 180) * r];
   const f2 = (v) => v.toFixed(2);
   // the name runs along the slice, from the hub outwards; split long names over two lines
-  const lines = (t) => { t = String(t).toUpperCase(); if (t.length <= 11) return [t]; const w = t.split(' '); let best = [t]; for (let k = 1; k < w.length; k++) { const a = w.slice(0, k).join(' '), b = w.slice(k).join(' '); if (best.length === 1 || Math.max(a.length, b.length) < Math.max(best[0].length, best[1].length)) best = [a, b]; } return best; };
-  const label = (i, txt, cls) => {
-    // the text runs along the slice (hub → rim); on the left half it is turned so it never reads upside down
-    const ang = i * step, flip = ang > 180, L = Array.isArray(txt) ? txt : lines(txt), x = flip ? -58 : 58, top = 2.6 - (L.length - 1) * 4.3;
-    return `<g transform="rotate(${f2(flip ? ang + 90 : ang - 90)})"><text class="${cls}" text-anchor="middle">${L.map((l, k) => `<tspan x="${x}" y="${f2(top + k * 8.6)}"${k === L.length - 1 && L.length > 1 && cls === 'wh-name' ? ' class="wh-pr"' : ''}>${escapeHTML(l)}</tspan>`).join('')}</text></g>`;
+  // load the poster fonts only when the wheel is used
+  if (!document.getElementById('whFonts')) { const l = document.createElement('link'); l.id = 'whFonts'; l.rel = 'stylesheet'; l.href = 'https://fonts.googleapis.com/css2?family=Oswald:wght@500;600;700&family=Poppins:wght@800&display=swap'; document.head.appendChild(l); }
+  const R0 = 88;
+  // upright labels in the middle of each slice (like a game-show wheel): white lines, then a gold line
+  const label = (i, small, big) => {
+    const [cx, cy] = pt(i * step, R0 * 0.6), all = [...small.map((t) => ({ t, b: 0 })), ...big.map((t) => ({ t, b: 1 }))];
+    const h = all.reduce((a, l) => a + (l.b ? 12.5 : 9.6), 0); let y = cy - h / 2;
+    return `<text class="wh-lbl" text-anchor="middle">${all.map((l) => { y += l.b ? 12.5 : 9.6; return `<tspan x="${f2(cx)}" y="${f2(y - (l.b ? 2.6 : 1.9))}"${l.b ? ' class="wh-big"' : ''}>${escapeHTML(l.t)}</tspan>`; }).join('')}</text>`;
+  };
+  // painting name (one word per line) with the gold price under it
+  const nameTag = (i, words, price) => {
+    const [cx, cy] = pt(i * step, R0 * 0.6), h = words.length * 9.6 + 11; let y = cy - h / 2;
+    return `<text class="wh-lbl" text-anchor="middle">${words.map((w) => { y += 9.6; return `<tspan x="${f2(cx)}" y="${f2(y - 1.9)}">${escapeHTML(w)}</tspan>`; }).join('')}<tspan class="wh-pr" x="${f2(cx)}" y="${f2(y + 9.2)}">EGP ${price}</tspan></text>`;
   };
   const svg = () => {
-    const R = 92, bulbs = 24;
+    const R = R0, bulbs = 28;
     const defs = `<defs>
-      <linearGradient id="whGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fbe6a2"/><stop offset=".45" stop-color="#d9a93c"/><stop offset=".55" stop-color="#b8872a"/><stop offset="1" stop-color="#f4d77c"/></linearGradient>
-      <radialGradient id="whShade" cx="0" cy="0" r="${R}" gradientUnits="userSpaceOnUse"><stop offset=".25" stop-color="#000" stop-opacity=".05"/><stop offset="1" stop-color="#000" stop-opacity=".55"/></radialGradient>
-      <radialGradient id="whLuck" cx="0" cy="0" r="${R}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#a8344a"/><stop offset="1" stop-color="#5e1420"/></radialGradient>
-      <radialGradient id="whInk" cx="0" cy="0" r="${R}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#3a2a2f"/><stop offset="1" stop-color="#141012"/></radialGradient>
-      <radialGradient id="whHub" cx="-.3" cy="-.3" r="1"><stop offset="0" stop-color="#fff6d8"/><stop offset=".6" stop-color="#e2b54a"/><stop offset="1" stop-color="#a87a20"/></radialGradient>
+      <linearGradient id="whGold" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fff1b8"/><stop offset=".3" stop-color="#f0c24e"/><stop offset=".55" stop-color="#b9842a"/><stop offset=".8" stop-color="#f6d26b"/><stop offset="1" stop-color="#a8761f"/></linearGradient>
+      <radialGradient id="whShade" cx="0" cy="0" r="${R}" gradientUnits="userSpaceOnUse"><stop offset=".15" stop-color="#000" stop-opacity=".55"/><stop offset=".7" stop-color="#000" stop-opacity=".3"/><stop offset="1" stop-color="#000" stop-opacity=".15"/></radialGradient>
+      <radialGradient id="whLuck" cx="0" cy="0" r="${R}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#5c0f1d"/><stop offset=".6" stop-color="#8e1b2e"/><stop offset="1" stop-color="#6d1222"/></radialGradient>
+      <radialGradient id="whInk" cx="0" cy="0" r="${R}" gradientUnits="userSpaceOnUse"><stop offset="0" stop-color="#2a2326"/><stop offset="1" stop-color="#0c0a0b"/></radialGradient>
+      <radialGradient id="whHub" cx=".38" cy=".32" r=".75"><stop offset="0" stop-color="#fff8d6"/><stop offset=".35" stop-color="#f1c75a"/><stop offset=".75" stop-color="#c08a2c"/><stop offset="1" stop-color="#8a5f17"/></radialGradient>
+      <radialGradient id="whBulb"><stop offset="0" stop-color="#fff"/><stop offset=".45" stop-color="#fff6cf"/><stop offset="1" stop-color="#ffd76a" stop-opacity="0"/></radialGradient>
+      <filter id="whGlow" x="-50%" y="-50%" width="200%" height="200%"><feGaussianBlur stdDeviation="2.2"/></filter>
       ${slices.map((s, i) => { const [x0, y0] = pt(i * step - step / 2, R), [x1, y1] = pt(i * step + step / 2, R); return `<clipPath id="whs${i}"><path d="M0 0L${f2(x0)} ${f2(y0)}A${R} ${R} 0 0 1 ${f2(x1)} ${f2(y1)}Z"/></clipPath>`; }).join('')}
     </defs>`;
     const body = slices.map((s, i) => {
       const [x0, y0] = pt(i * step - step / 2, R), [x1, y1] = pt(i * step + step / 2, R), d = `M0 0L${f2(x0)} ${f2(y0)}A${R} ${R} 0 0 1 ${f2(x1)} ${f2(y1)}Z`;
-      if (s.p) { const [cx, cy] = pt(i * step, R * 0.58), sz = R * 0.95;
-        return `<g clip-path="url(#whs${i})"><image href="${s.p.img}" x="${f2(cx - sz / 2)}" y="${f2(cy - sz / 2)}" width="${f2(sz)}" height="${f2(sz)}" preserveAspectRatio="xMidYMid slice"/><path d="${d}" fill="url(#whShade)"/></g>` + label(i, [...lines(s.p.name_en || s.p.name), 'EGP ' + s.z.price], 'wh-name'); }
-      const txt = s.offer === 'bogo50' ? ['2nd one', '50% off'] : s.offer === 'b2g1' ? ['Buy 2', 'Get 1 free'] : ['Next time'];
-      return `<path d="${d}" fill="${s.offer === 'luck' ? 'url(#whInk)' : 'url(#whLuck)'}"/>` + label(i, txt.map((t) => t.toUpperCase()), s.offer === 'luck' ? 'wh-luck dim' : 'wh-luck');
+      if (s.p) { const [cx, cy] = pt(i * step, R * 0.55), sz = R * 1.05;
+        return `<g clip-path="url(#whs${i})"><image href="${s.p.img}" x="${f2(cx - sz / 2)}" y="${f2(cy - sz / 2)}" width="${f2(sz)}" height="${f2(sz)}" preserveAspectRatio="xMidYMid slice"/><path d="${d}" fill="url(#whShade)"/></g>` + nameTag(i, String(s.p.name_en || s.p.name).toUpperCase().split(' '), s.z.price); }
+      const [cx, cy] = pt(i * step, R * 0.6);
+      if (s.offer === 'luck') return `<path d="${d}" fill="url(#whInk)"/>` + label(i, ['NEXT', 'TIME'], []) + `<path d="M${f2(cx - 12)} ${f2(cy + 15)} q12 -5 24 -1" stroke="url(#whGold)" stroke-width="1.4" fill="none" stroke-linecap="round"/>`;
+      return `<path d="${d}" fill="url(#whLuck)"/>` + (s.offer === 'bogo50' ? label(i, ['2ND ONE'], ['50% OFF']) : label(i, ['BUY 2', 'GET 1'], ['FREE']));
     }).join('');
-    const seams = slices.map((s, i) => { const [x, y] = pt(i * step - step / 2, R); return `<line x1="0" y1="0" x2="${f2(x)}" y2="${f2(y)}" stroke="url(#whGold)" stroke-width="1.6"/>`; }).join('');
-    const lights = Array.from({ length: bulbs }, (_, k) => { const [x, y] = pt(k * 360 / bulbs, R + 8); return `<circle class="wh-bulb${k % 2 ? ' b2' : ''}" cx="${f2(x)}" cy="${f2(y)}" r="2.6"/>`; }).join('');
+    const seams = slices.map((s, i) => { const [x, y] = pt(i * step - step / 2, R); return `<line x1="0" y1="0" x2="${f2(x)}" y2="${f2(y)}" stroke="url(#whGold)" stroke-width="2.2"/>`; }).join('');
+    const lights = Array.from({ length: bulbs }, (_, k) => { const [x, y] = pt(k * 360 / bulbs, R + 9.5); return `<g class="wh-bulb${k % 2 ? ' b2' : ''}"><circle cx="${f2(x)}" cy="${f2(y)}" r="6" fill="url(#whBulb)"/><circle cx="${f2(x)}" cy="${f2(y)}" r="2.6" fill="#fffdf2"/></g>`; }).join('');
     return `<svg viewBox="-112 -112 224 224" class="wh-svg" aria-hidden="true">${defs}
-      <circle r="111" fill="#140c0e"/><circle r="${R + 8}" fill="none" stroke="url(#whGold)" stroke-width="13"/><circle r="${R + 14.5}" fill="none" stroke="#5e1420" stroke-width="1.2"/>
-      ${body}${seams}<circle r="${R}" fill="none" stroke="url(#whGold)" stroke-width="2"/>${lights}
-      <circle r="21" fill="#140c0e"/><circle r="18" fill="url(#whHub)" stroke="#fff3c9" stroke-width="1"/><text class="wh-hub" y="1" text-anchor="middle" dominant-baseline="middle">NAY</text></svg>`;
+      <circle r="109" fill="none" stroke="#ffcf5a" stroke-width="6" opacity=".55" filter="url(#whGlow)"/>
+      <circle r="${R + 9.5}" fill="none" stroke="url(#whGold)" stroke-width="17"/><circle r="${R + 18}" fill="none" stroke="#7a5212" stroke-width="1"/><circle r="${R + 1}" fill="none" stroke="#7a5212" stroke-width="1.2"/>
+      ${body}${seams}${lights}
+      <circle r="23" fill="#7a5212" opacity=".6" filter="url(#whGlow)"/><circle r="21" fill="url(#whHub)" stroke="#fff3c9" stroke-width="1.2"/><circle r="14" fill="none" stroke="#ffffff" stroke-opacity=".35" stroke-width=".8"/></svg>`;
   };
   const confetti = (host) => {
     if (RM) return; const cols = ['#f2ce60', '#F7F3EC', '#a8344a', '#e9b8a8', '#d9a93c'];
     for (let k = 0; k < 70; k++) { const c = document.createElement('i'); c.className = 'wh-conf'; c.style.cssText = `left:${Math.random() * 100}%;background:${cols[k % cols.length]};animation-delay:${Math.random() * .35}s;animation-duration:${1.6 + Math.random() * 1.4}s;--dx:${(Math.random() - .5) * 160}px;--r:${Math.random() * 720}deg`; host.appendChild(c); setTimeout(() => c.remove(), 3600); }
   };
   let fab = null;
-  function open() {
+  async function open() {
+    if ($('wheelPop')) return;
+    try { await Promise.race([Promise.all([document.fonts.load('600 9px Oswald'), document.fonts.load('800 40px Poppins')]), new Promise((r) => setTimeout(r, 1500))]); } catch {}
     if ($('wheelPop')) return;
     fab && (fab.hidden = true);
     const d = document.createElement('div'); d.className = 'deal-pop wheel-pop'; d.id = 'wheelPop'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-labelledby', 'whTitle');
     d.innerHTML = `<div class="dp-box wh-box"><button class="dp-x" type="button" aria-label="${tr('wh_close')}">×</button>
-      <p class="wh-eyebrow">Try your luck</p><h2 id="whTitle" class="wh-title">Spin <em>&amp;</em> Win</h2><p class="wh-sub">${escapeHTML(tr('wh_sub'))}</p>
-      <div class="wh-stage"><span class="wh-pin" aria-hidden="true"><svg viewBox="0 0 30 40"><defs><linearGradient id="whPinG" x1="0" x2="1"><stop offset="0" stop-color="#fbe6a2"/><stop offset=".5" stop-color="#d9a93c"/><stop offset="1" stop-color="#9c6f1c"/></linearGradient></defs><path d="M15 39 2 12A13 13 0 1 1 28 12Z" fill="url(#whPinG)" stroke="#140c0e" stroke-width="1.5"/><circle cx="15" cy="12" r="4.5" fill="#7A1F2B"/></svg></span><div class="wh-rot" id="whRot">${svg()}</div></div>
+      <h2 id="whTitle" class="wh-title">Spin <em>&amp;</em> Win</h2><p class="wh-eyebrow">Try your luck</p>
+      <div class="wh-stage"><span class="wh-pin" aria-hidden="true"><svg viewBox="0 0 30 40"><defs><linearGradient id="whPinG" x1="0" x2="1"><stop offset="0" stop-color="#fff1b8"/><stop offset=".5" stop-color="#e2ae3f"/><stop offset="1" stop-color="#9c6f1c"/></linearGradient><radialGradient id="whGem" cx=".35" cy=".35" r=".7"><stop offset="0" stop-color="#ff8a8a"/><stop offset=".5" stop-color="#d4101f"/><stop offset="1" stop-color="#7a0010"/></radialGradient></defs><path d="M15 39 2 12A13 13 0 1 1 28 12Z" fill="url(#whPinG)" stroke="#7a5212" stroke-width="1"/><circle cx="15" cy="12" r="5.2" fill="url(#whGem)"/></svg></span><div class="wh-rot" id="whRot">${svg()}</div></div>
+      <div class="wh-podium" aria-hidden="true"><i></i><i></i></div>
       <div class="wh-res" id="whRes" aria-live="polite"></div>
-      <div class="dp-acts" id="whActs"><button class="btn wh-go" type="button" id="whSpin">${tr('wh_spin')}</button></div></div>`;
+      <div class="dp-acts" id="whActs"><button class="btn wh-go" type="button" id="whSpin">Spin the wheel</button></div></div>`;
     const close = () => { d.remove(); document.removeEventListener('keydown', onKey); if (!(wheelLoad() || {}).spun && fab) fab.hidden = false; };
     const onKey = (e) => { if (e.key === 'Escape' && !d.classList.contains('spinning')) close(); };
     d.addEventListener('click', (e) => { if (d.classList.contains('spinning')) return; if (e.target === d || e.target.closest('.dp-x')) close(); });
@@ -1031,7 +1046,7 @@ if (payPage) {
       const jitter = (Math.random() - 0.5) * step * 0.6, turns = RM ? 2 : 7;
       const rot = turns * 360 - k * step + jitter;
       save({ spun: true, at: Date.now() });
-      d.classList.add('spinning'); $('whSpin').disabled = true; $('whSpin').textContent = tr('wh_spinning');
+      d.classList.add('spinning'); $('whSpin').disabled = true; $('whSpin').textContent = 'Spinning…';
       const r = $('whRot'); r.style.transition = `transform ${RM ? 1.2 : 5.2}s cubic-bezier(.12,.72,.08,1)`; requestAnimationFrame(() => { r.style.transform = `rotate(${rot}deg)`; });
       let finished = false;
       const end = () => {

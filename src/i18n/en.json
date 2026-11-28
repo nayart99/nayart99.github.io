@@ -424,5 +424,22 @@
   "location_blocked_ios": "Your iPhone is blocking location. Open Settings → Privacy & Security → Location Services → Safari Websites → “While Using the App”, then tap “Find my location” again. Or search your address and place the pin by hand.",
   "location_off_short": "Location is off on your phone. Turn it on so we can find you automatically, or search your address.",
   "location_gps_off_short": "We couldn’t get your location. Make sure location (GPS) is on, or search your address.",
-  "loc_step_gps": "Swipe down from the top and turn on “Location” (GPS)."
+  "loc_step_gps": "Swipe down from the top and turn on “Location” (GPS).",
+  "wh_fab": "🎁 Try your luck",
+  "wh_title": "Try your luck 🎁",
+  "wh_sub": "Spin the wheel once. If it stops on a painting, it's yours for {price} instead of {was}.",
+  "wh_spin": "Spin the wheel",
+  "wh_spinning": "Spinning…",
+  "wh_luck": "Next time",
+  "wh_win_t": "🎉 Congrats! You won",
+  "wh_win_p": "“{name}” is now {price} instead of {was} — the offer is yours for {h} hours.",
+  "wh_lose_t": "Better luck next time 🤍",
+  "wh_lose_p": "No worries — all our paintings are waiting for you.",
+  "wh_order": "Order it for {price}",
+  "wh_view": "View the painting",
+  "wh_shop": "Browse paintings",
+  "wh_close": "Close",
+  "wh_bar": "🎁 Your prize: “{name}” for {price} instead of {was}",
+  "wh_left": "ends in",
+  "wh_tag": "Wheel prize"
 }

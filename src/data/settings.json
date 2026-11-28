@@ -57,5 +57,11 @@
   },
   "launch_offer": true,
   "preview_mode": "none",
-  "custom_enabled": true
+  "custom_enabled": true,
+  "wheel": {
+    "enabled": true,
+    "win_chance": 0.5,
+    "price": 650,
+    "hours": 48
+  }
 }

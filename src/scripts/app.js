@@ -8,6 +8,17 @@ const T = DATA.t;
 const dealOver = (p) => p && p.sale_until && Date.now() >= Date.parse(p.sale_until);
 PRODUCTS.forEach((p) => { if (dealOver(p)) { p.price = p.regular_price; delete p.sale_until; } });
 const OFFER = DATA.offer && Date.now() < Date.parse(DATA.offer.until) ? DATA.offer : null;
+/* ---------- lucky wheel prize (saved in this browser): the won painting costs less until the prize ends ---------- */
+const WHEEL = DATA.settings.wheel || null;
+const wheelLoad = () => { try { return JSON.parse(localStorage.getItem('nay-wheel') || 'null'); } catch { return null; } };
+let WHEEL_WIN = (() => { const w = wheelLoad(); return w && w.slug && Date.now() < w.until ? w : null; })();
+const wheelApply = () => {
+  if (!WHEEL_WIN) return;
+  const p = PRODUCTS.find((x) => x.slug === WHEEL_WIN.slug && !x.sold_out);
+  if (!p || !(WHEEL_WIN.price < p.price)) { if (!p || p.wheel_until) return; WHEEL_WIN = null; return; }
+  p.wheel_was = p.price; p.price = WHEEL_WIN.price; p.wheel_until = WHEEL_WIN.until;
+};
+wheelApply();
 const tr = (k, vars) => { let s = T[k] ?? k; if (vars) for (const v in vars) s = s.replace(`{${v}}`, vars[v]); return s; };
 const cmL = (s) => (lang === 'ar' ? String(s).replace(/cm/g, 'سم') : s);
 const money = (n) => { const v = Number(n).toLocaleString('en-US'); return lang === 'ar' ? `${v} ج.م` : `EGP ${v}`; };
@@ -354,6 +365,7 @@ async function placeOrder(btn) {
   store.set('nay-customer', { name: customer.name, phone: customer.phone, phone_extra:customer.phone_extra, location:customer.location, city: cityIdx, addr: customer.address });
   const items = cart.map((c) => { const l = lineInfo(c); return { slug: c.kind === 'custom' ? 'custom' : c.slug, name: l.name, option: l.option, display: l.display, qty: c.q, price: l.price, line: l.price * c.q, custom: c.kind === 'custom', note: c.note || '', key: c.key, thumb: c.kind === 'custom' ? c.thumb || '' : '', ...(c.kind === 'custom' && c.crop ? { crop: c.crop } : {}), ...(c.kind === 'custom' && c.mimi ? { mimi_key: c.mimi } : {}) }; });
   const order = { type: 'order', id, created: d.toISOString(), lang, customer, payment: payV, payment_label: payLabel, items, subtotal: t.sub, delivery: t.ship, total: t.total, source: { ...source(), via: trafficSource() }, page: location.href };
+  if (WHEEL_WIN && Date.now() < WHEEL_WIN.until && items.some((i) => i.slug === WHEEL_WIN.slug)) order.wheel = { slug: WHEEL_WIN.slug, price: WHEEL_WIN.price, was: WHEEL_WIN.was };
   const transfer = isTransfer(payV) && transferProof ? { data: transferProof, ref: ($('trRef')?.value || '').trim() } : null;
   placingOrder = true; btn.disabled = true; btn.textContent = tr('placing');
   const photoList = (await Promise.all(cart.filter((c) => c.kind === 'custom').map(async (c) => ({ key: c.key, name: c.file || 'photo.jpg', data: photos[c.key] || (await photoDB.get(c.key)) || store.get('nay-photo-' + c.key, '') })))).filter((p) => p.data);
@@ -883,6 +895,112 @@ if (payPage) {
     $('dpAdd').onclick = () => { close(); addKit(OFFER.slug); openDrawer(); };
     d.querySelector('#dpAdd').focus({ preventScroll: true });
   }, 1500);
+})();
+
+
+/* ---------- lucky wheel: "try your luck" once; it stops on a painting (that painting at the prize price for N hours) or on "next time" ---------- */
+(() => {
+  if (!WHEEL || !WHEEL.enabled) return;
+  const pad = (n) => String(n).padStart(2, '0');
+  const fmt = (ms) => { const t = Math.max(0, Math.floor(ms / 1000)); return `${pad(Math.floor(t / 3600))}:${pad(Math.floor((t % 3600) / 60))}:${pad(t % 60)}`; };
+  const prodURL = (slug) => `${DATA.base}products/${slug}/`;
+  const save = (v) => { try { localStorage.setItem('nay-wheel', JSON.stringify(v)); } catch {} };
+  // ---- the won price on the page (cards, product page) + a bar with the countdown
+  function showPrize() {
+    const w = WHEEL_WIN, p = w && productBySlug(w.slug); if (!p) return;
+    document.querySelectorAll(`[data-card-price="${w.slug}"]`).forEach((e) => { e.innerHTML = `<b class="price">${money(w.price)}</b><s class="price">${money(w.was)}</s>`; });
+    const pg = $('pdp');
+    if (pg && pg.dataset.slug === w.slug) {
+      const line = pg.querySelector('.price-line'); if (line) line.innerHTML = `<span class="now price">${money(w.price)}</span><span class="was price">${money(w.was)}</span><span class="save">${tr('wh_tag')}</span>`;
+      document.querySelectorAll('.pp.price').forEach((e) => e.textContent = money(w.price));
+      pg.dealUpd && pg.dealUpd();
+    }
+    if (!$('wheelBar')) {
+      const b = document.createElement('a'); b.className = 'deal-bar wheel-bar'; b.id = 'wheelBar'; b.href = prodURL(w.slug);
+      b.innerHTML = `<span>${escapeHTML(tr('wh_bar', { name: p.name, price: money(w.price), was: money(w.was) }))}</span><span class="db-time"><span>${tr('wh_left')}</span> <b class="num" id="wheelLeft"></b></span>`;
+      document.body.prepend(b);
+    }
+    const tick = () => {
+      const left = w.until - Date.now();
+      if (left <= 0) { clearInterval(tm); location.reload(); return; } // prize over: back to the normal price
+      const el = $('wheelLeft'); if (el) el.textContent = fmt(left);
+    };
+    const tm = setInterval(tick, 1000); tick();
+    counts(); if ($('drawer')?.classList.contains('on')) renderDrawer();
+  }
+  if (WHEEL_WIN) { showPrize(); return; }
+  const state = wheelLoad();
+  if (state && state.spun) return;                       // one spin per visitor
+  if ($('payBox') || $('orderBox') || OFFER) return;     // not on the payment / order pages, nor during a deal
+  const pool = PRODUCTS.filter((p) => !p.sold_out && p.price > WHEEL.price);
+  if (!pool.length) return;
+  // slices: painting, "next time", painting, …
+  const slices = []; pool.slice(0, 6).forEach((p) => { slices.push({ p }); slices.push({ luck: true }); });
+  const n = slices.length, step = 360 / n;
+  const pt = (a, r) => [Math.sin(a * Math.PI / 180) * r, -Math.cos(a * Math.PI / 180) * r];
+  const svg = () => `<svg viewBox="-104 -104 208 208" class="wh-svg" aria-hidden="true"><defs>${slices.map((s, i) => s.p ? `<clipPath id="whc${i}"><circle cx="${pt(i * step, 64)[0].toFixed(2)}" cy="${pt(i * step, 64)[1].toFixed(2)}" r="${Math.min(24, 64 * Math.sin(Math.PI / n) - 3).toFixed(1)}"/></clipPath>` : '').join('')}</defs>
+    <circle r="103" fill="#1d1c20"/>${slices.map((s, i) => {
+      const a0 = i * step - step / 2, a1 = i * step + step / 2, [x0, y0] = pt(a0, 98), [x1, y1] = pt(a1, 98), [cx, cy] = pt(i * step, 64), rr = Math.min(24, 64 * Math.sin(Math.PI / n) - 3);
+      return `<path d="M0 0L${x0.toFixed(2)} ${y0.toFixed(2)}A98 98 0 0 1 ${x1.toFixed(2)} ${y1.toFixed(2)}Z" fill="${s.p ? '#F7F3EC' : (i % 4 === 1 ? '#7A1F2B' : '#9b3341')}" stroke="#1d1c20" stroke-width="1"/>` +
+        (s.p ? `<image href="${s.p.img}" x="${(cx - rr).toFixed(2)}" y="${(cy - rr).toFixed(2)}" width="${(2 * rr).toFixed(2)}" height="${(2 * rr).toFixed(2)}" preserveAspectRatio="xMidYMid slice" clip-path="url(#whc${i})"/><circle cx="${cx.toFixed(2)}" cy="${cy.toFixed(2)}" r="${rr.toFixed(1)}" fill="none" stroke="#f2ce60" stroke-width="1.5"/>`
+          : `<text transform="rotate(${i * step}) translate(0 -62)${i * step > 90 && i * step < 270 ? ' rotate(180)' : ''}" text-anchor="middle" dominant-baseline="middle" fill="#F7F3EC" font-size="${n > 10 ? 8 : 9.5}" font-weight="700">${escapeHTML(tr('wh_luck'))}</text>`);
+    }).join('')}<circle r="15" fill="#f2ce60" stroke="#1d1c20" stroke-width="2"/><text text-anchor="middle" dominant-baseline="central" font-size="13">🎨</text></svg>`;
+  let fab = null;
+  function open() {
+    if ($('wheelPop')) return;
+    fab && (fab.hidden = true);
+    const d = document.createElement('div'); d.className = 'deal-pop wheel-pop'; d.id = 'wheelPop'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true'); d.setAttribute('aria-labelledby', 'whTitle');
+    d.innerHTML = `<div class="dp-box wh-box"><button class="dp-x" type="button" aria-label="${tr('wh_close')}">×</button>
+      <h2 id="whTitle">${tr('wh_title')}</h2><p class="dp-sub">${escapeHTML(tr('wh_sub', { price: money(WHEEL.price), was: money(pool[0].price) }))}</p>
+      <div class="wh-stage"><span class="wh-pin" aria-hidden="true"></span><div class="wh-rot" id="whRot">${svg()}</div></div>
+      <div class="wh-res" id="whRes" aria-live="polite"></div>
+      <div class="dp-acts" id="whActs"><button class="btn btn-primary" type="button" id="whSpin">${tr('wh_spin')}</button></div></div>`;
+    const close = () => { d.remove(); document.removeEventListener('keydown', onKey); if (!(wheelLoad() || {}).spun && fab) fab.hidden = false; };
+    const onKey = (e) => { if (e.key === 'Escape' && !d.classList.contains('spinning')) close(); };
+    d.addEventListener('click', (e) => { if (d.classList.contains('spinning')) return; if (e.target === d || e.target.closest('.dp-x')) close(); });
+    document.addEventListener('keydown', onKey);
+    document.body.appendChild(d);
+    $('whSpin').focus({ preventScroll: true });
+    $('whSpin').onclick = () => {
+      // the result is decided first, then the wheel is turned so that slice stops under the pin
+      const win = Math.random() < Number(WHEEL.win_chance ?? 0.5);
+      const idx = slices.map((s, i) => i).filter((i) => !!slices[i].p === win);
+      const k = idx[Math.floor(Math.random() * idx.length)], s = slices[k];
+      const jitter = (Math.random() - 0.5) * step * 0.6, turns = RM ? 2 : 7;
+      const rot = turns * 360 - k * step + jitter;
+      save({ spun: true, at: Date.now() });
+      d.classList.add('spinning'); $('whSpin').disabled = true; $('whSpin').textContent = tr('wh_spinning');
+      const r = $('whRot'); r.style.transition = `transform ${RM ? 1.2 : 5.2}s cubic-bezier(.12,.72,.08,1)`; requestAnimationFrame(() => { r.style.transform = `rotate(${rot}deg)`; });
+      let finished = false;
+      const end = () => {
+        if (finished) return; finished = true; d.classList.remove('spinning');
+        if (s.p) {
+          const h = Number(WHEEL.hours || 48), until = Date.now() + h * 3600e3;
+          WHEEL_WIN = { slug: s.p.slug, price: Number(WHEEL.price), was: s.p.price, until, spun: true }; save(WHEEL_WIN); wheelApply();
+          $('whRes').innerHTML = `<div class="wh-win"><img src="${s.p.img}" alt=""><div><b>${tr('wh_win_t')}</b><p>${escapeHTML(tr('wh_win_p', { name: s.p.name, price: money(WHEEL.price), was: money(WHEEL_WIN.was), h }))}</p></div></div>`;
+          $('whActs').innerHTML = `<button class="btn btn-primary" type="button" id="whOrder">${tr('wh_order', { price: money(WHEEL.price) })}</button><a class="btn" href="${prodURL(s.p.slug)}">${tr('wh_view')}</a>`;
+          $('whOrder').onclick = () => { close(); addKit(s.p.slug); openDrawer(); };
+          showPrize(); track('wheel_win', { item_id: s.p.slug });
+        } else {
+          $('whRes').innerHTML = `<div class="wh-lose"><b>${tr('wh_lose_t')}</b><p>${tr('wh_lose_p')}</p></div>`;
+          $('whActs').innerHTML = `<a class="btn btn-primary" href="${DATA.base}#shop" id="whShop">${tr('wh_shop')}</a>`;
+          $('whShop').onclick = () => close();
+          track('wheel_lose');
+        }
+        fab && fab.remove();
+      };
+      r.addEventListener('transitionend', end, { once: true }); setTimeout(end, (RM ? 1.2 : 5.2) * 1000 + 400);
+    };
+  }
+  // small "try your luck" button, and the wheel opens by itself once per visit
+  fab = document.createElement('button'); fab.type = 'button'; fab.className = 'wh-fab'; fab.textContent = tr('wh_fab'); fab.onclick = open;
+  document.body.appendChild(fab);
+  let shown = false; try { shown = sessionStorage.getItem('nay-wheel-shown') === '1'; } catch {}
+  if (!shown) setTimeout(() => {
+    if ((wheelLoad() || {}).spun || $('drawer')?.classList.contains('on') || document.querySelector('.deal-pop, .loc-help')) return;
+    try { sessionStorage.setItem('nay-wheel-shown', '1'); } catch {}
+    open();
+  }, 6000);
 })();
 
 

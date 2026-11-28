@@ -313,10 +313,10 @@ function whatsappStatus() {
 }
 /** Run from the editor: shows what the TextMeBot connection page says (no key is logged). */
 function testWhatsAppStatus() { const s = whatsappStatus(); console.log('HTTP ' + s.code + ' | connected: ' + s.connected + ' | ' + s.text); console.log('images: ' + (s.images || []).map(function (u) { return u.slice(0, 60) + '… (' + u.length + ' chars)'; }).join(' , ')); }
-function messageCustomer(o, hasCustom) {
+function messageCustomer(o, hasCustom, forceChat) {
   if (String(cfg('CUSTOMER_WHATSAPP') || 'on').toLowerCase() === 'off') return;
   const c = o.customer || {}, ar = o.lang === 'ar', first = String(c.name || '').trim().split(/\s+/)[0] || '';
-  const chat = !!cfg('WA_INBOUND_OK') && String(cfg('WA_REPLY_MODE') || 'chat') !== 'links'; // replies come back through the TextMeBot webhook
+  const chat = forceChat || (!!cfg('WA_INBOUND_OK') && String(cfg('WA_REPLY_MODE') || 'chat') !== 'links'); // replies come back through the TextMeBot webhook
   const money = function (n) { return ar ? Number(n || 0).toLocaleString('en-US') + ' ج.م' : 'EGP ' + Number(n || 0).toLocaleString('en-US'); };
   const lines = (o.items || []).map(function (i) { return '• ' + i.name + ' (' + (i.display || i.option || '') + ') × ' + i.qty; }).join('\n');
   const text = ar
@@ -498,6 +498,38 @@ function resendCustomerMessage(id) {
     console.log(oid + ' (' + o.customer.name + '): ' + (ok ? 'sent ✓' : 'NOT sent – see the "WhatsApp log" sheet'));
   });
   if (!ids.length) console.log('no recent order without a message');
+}
+/** Today's orders that should get the confirmation message (open, not a repeat of an earlier one, not already messaged today). */
+function todayOrdersToMessage() {
+  const ss = book(), sh = sheet(ss, 'Orders', ORDERS_HEADERS), last = sh.getLastRow(); if (last < 2) return [];
+  const day = Utilities.formatDate(new Date(), 'Africa/Cairo', 'yyyy-MM-dd'), sent = {};
+  const log = ss.getSheetByName('WhatsApp log');
+  if (log && log.getLastRow() > 1) log.getRange(2, 1, log.getLastRow() - 1, 4).getValues().forEach(function (r) { if (r[3] === 'yes' && Utilities.formatDate(new Date(r[0]), 'Africa/Cairo', 'yyyy-MM-dd') === day) sent[r[1]] = 1; });
+  const n = Math.min(120, last - 1), vals = sh.getRange(last - n + 1, 1, n, ORDERS_HEADERS.length).getValues(), seen = {}, out = [];
+  vals.forEach(function (v) {
+    if (Utilities.formatDate(new Date(v[0]), 'Africa/Cairo', 'yyyy-MM-dd') !== day) return;
+    const o = orderFromRow(v), key = egMobile(o.customer.phone) + '|' + v[C['Items']];
+    let why = '';
+    if (LOCKED_FOR_CUSTOMER.indexOf(v[C['Status']]) >= 0) why = 'status ' + v[C['Status']];
+    else if (seen[key]) why = 'repeat of ' + seen[key];
+    else if (sent[o.id]) why = 'already messaged today';
+    else if (!egMobile(o.customer.phone)) why = 'bad phone';
+    seen[key] = seen[key] || o.id;
+    out.push({ o: o, skip: why, time: Utilities.formatDate(new Date(v[0]), 'Africa/Cairo', 'HH:mm') });
+  });
+  return out;
+}
+/** Run from the editor: lists who would get today's message (sends nothing). */
+function previewTodayMessages() { todayOrdersToMessage().forEach(function (x) { console.log(x.time + ' ' + x.o.id + ' ' + x.o.customer.name + ' → ' + (x.skip ? 'SKIP (' + x.skip + ')' : 'send')); }); }
+/** Run from the editor: sends today's open orders the confirmation message with in-chat replies (1 / 2 / 3), 7 s apart. */
+function sendTodayMessages() {
+  const list = todayOrdersToMessage().filter(function (x) { return !x.skip; });
+  list.forEach(function (x, i) {
+    if (i) Utilities.sleep(7000);
+    const ok = messageCustomer(x.o, x.o.items.some(function (it) { return it.custom; }), true);
+    console.log(x.o.id + ' ' + x.o.customer.name + ': ' + (ok ? 'sent ✓' : 'NOT sent'));
+  });
+  if (!list.length) console.log('nothing to send');
 }
 /** Run from the editor: re-sends the confirmation WhatsApp for the newest order only. */
 function resendNewestOrder() { const sh = sheet(book(), 'Orders', ORDERS_HEADERS); resendCustomerMessage(String(sh.getRange(sh.getLastRow(), 2).getValue())); }

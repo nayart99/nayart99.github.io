@@ -216,8 +216,8 @@ function saveOrderRow(o, opt) {
 
     let startDesign = false;
     try { startDesign = hasCustom && !!proofCheck && proofCheck.auto === true && mimiReady() && cfg('MIMI_AUTO') !== 'no'; } catch (err) {}
+    if (!opt.force) { try { messageCustomer(o, hasCustom); } catch (err) { console.error('customer msg ' + o.id + ': ' + err); waLog(o.id, (o.customer || {}).phone, false, 'error: ' + err); } }
     try { notifyOwner(o, itemText, hasCustom, links, proofLink, proofCheck, startDesign); } catch (err) { console.error('notify ' + o.id + ': ' + err); }
-    if (!opt.force) { try { messageCustomer(o, hasCustom); } catch (err) { console.error('customer msg ' + o.id + ': ' + err); } }
     if (o.payment === 'kashier' && !opt.force) {
       const pay = kashierSession(o.id, o.id, Number(o.total || 0), o.lang, (o.customer || {}).phone);
       if (pay.url) setOrderField(orders, o.id, { 'Kashier session': pay.sessionId });
@@ -261,14 +261,35 @@ function orderLink(o, action) {
   const base = String(cfg('SITE_URL') || 'https://nayarts.com').replace(/\/$/, '') + (o.lang === 'ar' ? '/ar' : '') + '/o/';
   return base + '?id=' + encodeURIComponent(o.id) + '&k=' + orderKey(o.id) + (action ? '&a=' + action : '');
 }
-function sendWhatsAppTo(phone, text) {
+const WA_LOG_HEADERS = ['Time', 'Order', 'To', 'Sent', 'TextMeBot reply'];
+/** Arabic/Persian digits → 0-9, then Egyptian mobile in 2010xxxxxxxx form ('' if it is not one). */
+function egMobile(phone) {
+  const p = String(phone || '').replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); }).replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); })
+    .replace(/[^\d]/g, '').replace(/^00/, '').replace(/^0/, '20').replace(/^(?!20)/, '20');
+  return /^201[0125]\d{8}$/.test(p) ? p : '';
+}
+function waLog(tag, to, ok, reply) {
+  try { const sh = sheet(book(), 'WhatsApp log', WA_LOG_HEADERS); sh.appendRow([new Date(), tag || '', "'" + to, ok ? 'yes' : 'NO', String(reply || '').slice(0, 300)]); } catch (e) {}
+}
+/** Sends through TextMeBot; waits and retries when it asks to slow down (two messages per order go out back to back). */
+function sendWhatsAppTo(phone, text, tag) {
   const key = cfg('TEXTMEBOT_KEY'); if (!key) return false;
-  const p = String(phone || '').replace(/[^\d]/g, '').replace(/^0/, '20').replace(/^(?!20)/, '20');
-  if (!/^201[0125]\d{8}$/.test(p)) return false;
-  const r = UrlFetchApp.fetch('https://api.textmebot.com/send.php?recipient=%2B' + p + '&apikey=' + encodeURIComponent(key) + '&text=' + encodeURIComponent(text), { muteHttpExceptions: true });
-  const body = String(r.getContentText() || '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
-  console.log('TextMeBot to +' + p + ': HTTP ' + r.getResponseCode() + ' ' + body);
-  return r.getResponseCode() < 300 && !/error|invalid|not (allowed|registered|connected)|limit|expired|trial period is over|subscribe/i.test(body);
+  const p = egMobile(phone);
+  if (!p) { waLog(tag, phone, false, 'not an Egyptian mobile number'); return false; }
+  let body = '', code = 0;
+  for (let n = 0; n < 3; n++) {
+    if (n) Utilities.sleep(7000);
+    try {
+      const r = UrlFetchApp.fetch('https://api.textmebot.com/send.php?recipient=%2B' + p + '&apikey=' + encodeURIComponent(key) + '&text=' + encodeURIComponent(text), { muteHttpExceptions: true });
+      code = r.getResponseCode(); body = String(r.getContentText() || '').split(key).join('').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
+    } catch (err) { code = 0; body = String(err); }
+    console.log('TextMeBot to +' + p + ': HTTP ' + code + ' ' + body);
+    const ok = code > 0 && code < 300 && /success/i.test(body) && !/error|invalid|not (allowed|registered|connected)|disconnected|expired|trial period is over/i.test(body);
+    if (ok) { waLog(tag, p, true, body); return true; }
+    if (!/wait|too many|try again|seconds|busy|queue|limit/i.test(body) && code !== 429 && code !== 0) break; // a real failure: retrying will not help
+  }
+  waLog(tag, p, false, 'HTTP ' + code + ' ' + body);
+  return false;
 }
 /** Run from the editor: sends a test WhatsApp (to TEST_PHONE, else the owner's WHATSAPP_PHONE) and logs TextMeBot's answer. */
 function testCustomerWhatsApp() {
@@ -302,7 +323,40 @@ function messageCustomer(o, hasCustom) {
     : 'Hi ' + first + ' 🤍\nWe received your NAY ART order 🎨\nOrder number: ' + o.id + '\n\n' + lines + '\nDelivery: ' + money(o.delivery) + '\nTotal: ' + money(o.total) + '\nPayment: ' + (o.payment_label || o.payment) +
       '\nAddress: ' + (c.city || '') + ' – ' + (c.address || '') + (hasCustom ? '\n\n🎨 We will send your canvas design here within 48 hours of payment confirmation; production takes 10 days after you approve the design.' : '') +
       '\n\nPlease confirm your order with one tap:\n✅ Confirm the order:\n' + orderLink(o, 'confirm') + '\n\n✏️ Change the address:\n' + orderLink(o, 'edit') + '\n\n❌ Cancel the order:\n' + orderLink(o, 'cancel') + '\n\nThank you for choosing NAY ART ✨';
-  sendWhatsAppTo(c.phone, text);
+  return sendWhatsAppTo(c.phone, text, o.id);
+}
+/** Rebuilds an order from its sheet row (for re-sending the customer message). */
+function orderFromRow(v) {
+  const H = {}; ORDERS_HEADERS.forEach(function (h, i) { H[h] = v[i]; });
+  let items = []; try { items = JSON.parse(H['Items JSON'] || '[]'); } catch (e) {}
+  return { id: String(H['Order ID']), lang: String(H['Language'] || 'ar'), payment_label: H['Payment'], delivery: H['Delivery (EGP)'], total: H['Total (EGP)'],
+    items: items.map(function (i) { return { name: i.name, display: i.option, qty: i.qty, custom: i.custom }; }),
+    customer: { name: H['Name'], phone: String(H['Phone'] || '').replace(/^'/, ''), city: H['Governorate'], address: H['Address'] } };
+}
+/** Re-sends the confirmation WhatsApp for one order id (or, with no id, for the newest orders that never got one). */
+function resendCustomerMessage(id) {
+  const ss = book(), sh = sheet(ss, 'Orders', ORDERS_HEADERS);
+  const ids = id ? [String(id)] : (function () {
+    const log = ss.getSheetByName('WhatsApp log'), sent = {};
+    if (log && log.getLastRow() > 1) log.getRange(2, 1, log.getLastRow() - 1, 4).getValues().forEach(function (r) { if (r[3] === 'yes') sent[r[1]] = 1; });
+    const n = Math.min(5, sh.getLastRow() - 1); if (n < 1) return [];
+    return sh.getRange(sh.getLastRow() - n + 1, 1, n, 3).getValues().filter(function (r) { return r[2] === 'جديد' && (Date.now() - new Date(r[0]).getTime()) < 6 * 3600e3 && !sent[r[1]]; }).map(function (r) { return String(r[1]); });
+  })();
+  ids.forEach(function (oid, n) {
+    const r = findRow(sh, oid); if (!r) { console.log(oid + ': not found'); return; }
+    if (n) Utilities.sleep(6000);
+    const o = orderFromRow(sh.getRange(r, 1, 1, ORDERS_HEADERS.length).getValues()[0]);
+    const ok = messageCustomer(o, o.items.some(function (i) { return i.custom; }));
+    console.log(oid + ' (' + o.customer.name + '): ' + (ok ? 'sent ✓' : 'NOT sent – see the "WhatsApp log" sheet'));
+  });
+  if (!ids.length) console.log('no recent order without a message');
+}
+/** Run from the editor: shows the last 3 orders and whether each phone is a valid Egyptian mobile (sends nothing). */
+function lastOrdersCheck() {
+  const sh = sheet(book(), 'Orders', ORDERS_HEADERS), n = Math.min(3, sh.getLastRow() - 1);
+  sh.getRange(sh.getLastRow() - n + 1, 1, n, ORDERS_HEADERS.length).getValues().forEach(function (v) {
+    const o = orderFromRow(v); console.log(o.id + ' | ' + v[0] + ' | status ' + v[2] + ' | lang ' + o.lang + ' | phone ok: ' + !!egMobile(o.customer.phone) + ' | items ' + o.items.length);
+  });
 }
 function orderForKey(d) {
   const id = String(d.id || ''), k = String(d.k || '');
@@ -841,7 +895,7 @@ function sendWhatsApp(text) {
   try {
     const TEXTMEBOT_KEY = cfg('TEXTMEBOT_KEY'), CALLMEBOT_KEY = cfg('CALLMEBOT_KEY'), WHATSAPP_PHONE = cfg('WHATSAPP_PHONE');
     if (TEXTMEBOT_KEY) {
-      UrlFetchApp.fetch('https://api.textmebot.com/send.php?recipient=%2B' + WHATSAPP_PHONE + '&apikey=' + encodeURIComponent(TEXTMEBOT_KEY) + '&text=' + encodeURIComponent(text), { muteHttpExceptions: true });
+      sendWhatsAppTo(WHATSAPP_PHONE, text, 'owner alert');
     } else if (CALLMEBOT_KEY) {
       UrlFetchApp.fetch('https://api.callmebot.com/whatsapp.php?phone=%2B' + WHATSAPP_PHONE + '&apikey=' + encodeURIComponent(CALLMEBOT_KEY) + '&text=' + encodeURIComponent(text), { muteHttpExceptions: true });
     }

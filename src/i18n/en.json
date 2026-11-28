@@ -275,7 +275,7 @@
   "f_phone_extra": "Additional contact phone (optional)",
   "f_addr_hint": "Area, street, building, floor, apartment and a landmark",
   "f_location": "Delivery location on the map (required)",
-  "location_hint": "We find your location automatically. If the pin is not in the right place, search your area or drag the pin to your door.",
+  "location_hint": "Search your area or compound, then tap the map or drag the pin to your door.",
   "location_use_mine": "📍 Find my location",
   "location_center": "Put the pin in the map centre",
   "location_not_selected": "No delivery location selected yet.",
@@ -424,16 +424,5 @@
   "location_blocked_ios": "Your iPhone is blocking location. Open Settings → Privacy & Security → Location Services → Safari Websites → “While Using the App”, then tap “Find my location” again. Or search your address and place the pin by hand.",
   "location_off_short": "Location is off on your phone. Turn it on so we can find you automatically, or search your address.",
   "location_gps_off_short": "We couldn’t get your location. Make sure location (GPS) is on, or search your address.",
-  "loc_help_t": "Turn on location so we can find your address automatically",
-  "loc_help_t_off": "Location (GPS) is off on your phone",
-  "loc_help_p": "That way the courier reaches your exact door. Here’s how:",
-  "loc_step_gps": "Swipe down from the top and turn on “Location” (GPS).",
-  "loc_steps_ios": "Open Settings → Privacy & Security → Location Services and turn it on.|Scroll to “Safari Websites” and choose “While Using the App”.|Come back here, tap “Try again” and allow it.",
-  "loc_steps_ios_chrome": "Open Settings → Privacy & Security → Location Services and turn it on.|Scroll to “Chrome” and choose “While Using the App”.|Come back here, tap “Try again” and allow it.",
-  "loc_steps_ios_app": "Open Settings → Privacy & Security → Location Services and turn it on.|Scroll to “{app}” and choose “While Using the App”.|Come back here and tap “Try again”. (Or open this page in Safari from the menu at the top.)",
-  "loc_steps_android": "Swipe down from the top and turn on “Location”.|In Chrome tap the lock 🔒 next to the address → Permissions → Location → Allow.|Come back here and tap “Try again”.",
-  "loc_steps_android_app": "Swipe down from the top and turn on “Location”.|Open Settings → Apps → {app} → Permissions → Location → Allow while using.|Come back here and tap “Try again”.",
-  "loc_steps_desktop": "Click the lock 🔒 next to the website address at the top.|Choose “Location” → Allow.|Click “Try again”.",
-  "loc_help_retry": "📍 Try again",
-  "loc_help_manual": "I’ll set the address myself"
+  "loc_step_gps": "Swipe down from the top and turn on “Location” (GPS)."
 }

@@ -68,22 +68,6 @@ const GOV_CENTER = [[30.0444,31.2357],[30.0131,31.2089],[31.2001,29.9187],[30.32
 const EG_BOX = '24.6,21.9,37.1,31.8'; // lon_min,lat_min,lon_max,lat_max
 let locPrecise = false;
 /** Pop-up with the exact steps to switch location on for this phone / browser, then "try again" or "I'll pick it myself". */
-function locHelp(kind, retry, manual) {
-  document.getElementById('locHelp')?.remove();
-  const ua = navigator.userAgent, ios = /iPhone|iPad|iPod/.test(ua), android = /Android/.test(ua);
-  const app = /Instagram/.test(ua) ? 'Instagram' : /FBAN|FBAV|FB_IAB/.test(ua) ? 'Facebook' : /TikTok|musical_ly|Bytedance/i.test(ua) ? 'TikTok' : '';
-  const key = ios ? (app ? 'loc_steps_ios_app' : /CriOS/.test(ua) ? 'loc_steps_ios_chrome' : 'loc_steps_ios') : android ? (app ? 'loc_steps_android_app' : 'loc_steps_android') : 'loc_steps_desktop';
-  const steps = tr(key, { app }).split('|');
-  const d = document.createElement('div'); d.className = 'loc-help'; d.id = 'locHelp'; d.setAttribute('role', 'dialog'); d.setAttribute('aria-modal', 'true');
-  d.innerHTML = `<div class="lh-box"><div class="lh-ic">📍</div><h3>${tr(kind === 'off' ? 'loc_help_t_off' : 'loc_help_t')}</h3><p>${tr('loc_help_p')}</p>
-    <ol>${(kind === 'off' ? [tr('loc_step_gps')] : []).concat(steps).map((x) => `<li>${escapeHTML(x)}</li>`).join('')}</ol>
-    <div class="lh-acts"><button type="button" class="btn btn-primary" id="lhRetry">${tr('loc_help_retry')}</button><button type="button" class="btn" id="lhManual">${tr('loc_help_manual')}</button></div></div>`;
-  document.body.appendChild(d);
-  const close = () => d.remove();
-  $('lhRetry').onclick = () => { close(); retry && retry(); };
-  $('lhManual').onclick = () => { close(); manual && manual(); };
-  d.addEventListener('click', (e) => { if (e.target === d) close(); });
-} // true once the pin was set by GPS, search, dragging, or a tap when zoomed in close
 async function initDeliveryMap() {
   const container = $('deliveryMap');
   try {
@@ -125,27 +109,6 @@ async function initDeliveryMap() {
     $('useMapCenter').onclick = () => { if (map.getZoom() < 15) { map.setZoom(16); status(tr('location_zoom_more')); return; } choose(map.getCenter(), 'center'); };
     // governorate picked → show that governorate (unless the pin is already placed)
     $('f-city')?.addEventListener('change', (e) => { const c = GOV_CENTER[Number(e.target.value)]; if (c && !mapMarker) map.setView(c, 11); });
-    const locate = (auto, hadSaved) => {
-      if (!navigator.geolocation) { if (!auto) status(tr('location_denied'), true); return; }
-      const b = $('locateMe'); b.disabled = true; status(tr('location_finding'));
-      navigator.geolocation.getCurrentPosition((pos) => {
-        if (!container.isConnected || checkoutMap !== map) return;
-        const p = L.latLng(pos.coords.latitude, pos.coords.longitude);
-        b.disabled = false;
-        if (Math.abs(p.lat - 26.8) > 5.5 || Math.abs(p.lng - 30.8) > 6.5) { if (auto && hadSaved) status(tr('location_saved')); else status(tr('location_outside'), true); return; } // not in Egypt (abroad / VPN): pick by hand
-        if (auto && hadSaved && pos.coords.accuracy > 150) { status(tr('location_saved')); return; } // keep the saved spot rather than a rough fix
-        choose(p, 'gps', pos.coords.accuracy); map.setView(p, pos.coords.accuracy > 500 ? 15 : 17);
-      }, (err) => {
-        if (!container.isConnected) return;
-        b.disabled = false;
-        if (auto && hadSaved) { status(tr('location_saved')); return; }
-        status(tr(err && err.code === 1 ? 'location_off_short' : 'location_gps_off_short'), true);
-        // location blocked or GPS off: explain exactly how to turn it on for this phone/browser (once per visit when automatic)
-        let shown = false; try { shown = sessionStorage.getItem('nay-loc-help') === '1'; } catch {}
-        if (!auto || !shown) { try { sessionStorage.setItem('nay-loc-help', '1'); } catch {} locHelp(err && err.code === 1 ? 'blocked' : 'off', () => locate(false), () => $('locSearch')?.focus()); }
-      }, { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 });
-    };
-    $('locateMe').onclick = () => locate(false);
     // search a place, street or compound
     const box = $('locSearch'), list = $('locResults');
     let st = null, ctl = null;
@@ -172,10 +135,9 @@ async function initDeliveryMap() {
     box.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); list.querySelector('button')?.click(); } });
     document.addEventListener('click', (e) => { if (!e.target.closest('.loc-search')) list.hidden = true; });
     requestAnimationFrame(() => { if (container.isConnected) map.invalidateSize(); });
-    // first time at checkout: try the customer's own location straight away (the browser asks for permission)
+    // no location-permission request: the customer searches, taps or drags the pin
     if (validLocation(deliveryLocation)) locPrecise = true;
-    locate(true, validLocation(deliveryLocation));
-  } catch { if (container.isConnected) { $('locationStatus').textContent = tr('location_load_error'); $('locateMe').disabled = true; $('useMapCenter').disabled = true; } }
+  } catch { if (container.isConnected) { $('locationStatus').textContent = tr('location_load_error'); $('useMapCenter').disabled = true; } }
 }
 const RM = matchMedia('(prefers-reduced-motion: reduce)').matches;
 const store = {
@@ -327,7 +289,7 @@ function renderDrawer() {
     <div class="field"><label for="f-phone-extra">${tr('f_phone_extra')}</label><input id="f-phone-extra" type="tel" inputmode="tel" autocomplete="section-extra tel" placeholder="01xxxxxxxxx" value="${esc(saved.phone_extra)}"><span class="err" hidden></span></div>
     <div class="field"><label for="f-city">${tr('f_city')}</label><select id="f-city">${T.gov.map((g, i) => `<option value="${i}" ${String(saved.city) === String(i) ? 'selected' : ''}>${g}</option>`).join('')}</select></div>
     <div class="field"><label for="f-addr">${tr('f_addr')}</label><textarea id="f-addr" required minlength="8" rows="3" autocomplete="street-address" aria-describedby="addressStatus" placeholder="${tr('f_addr_hint')}">${esc(saved.addr)}</textarea><p class="field-help" id="addressStatus" aria-live="polite">${tr('address_review')}</p><button class="btn" type="button" id="useMapAddress">${tr('address_use_map')}</button><span class="err" hidden></span></div>
-    <div class="field location-field"><label id="locationLabel">${tr('f_location')}</label><p class="field-help">${tr('location_hint')}</p><div class="loc-search"><input id="locSearch" type="search" autocomplete="off" placeholder="${tr('location_search_ph')}" aria-label="${tr('location_search_ph')}"><ul id="locResults" class="loc-results" hidden></ul></div><div class="delivery-map" id="deliveryMap" role="region" aria-labelledby="locationLabel"></div><div class="location-actions"><button class="btn" type="button" id="locateMe">${tr('location_use_mine')}</button><button class="btn" type="button" id="useMapCenter">${tr('location_center')}</button></div><p class="field-help" id="locationStatus" aria-live="polite">${tr('location_not_selected')}</p><a id="locationLink" target="_blank" rel="noopener" hidden>${tr('location_open')}</a><span class="err" id="locationError" hidden></span></div>
+    <div class="field location-field"><label id="locationLabel">${tr('f_location')}</label><p class="field-help">${tr('location_hint')}</p><div class="loc-search"><input id="locSearch" type="search" autocomplete="off" placeholder="${tr('location_search_ph')}" aria-label="${tr('location_search_ph')}"><ul id="locResults" class="loc-results" hidden></ul></div><div class="delivery-map" id="deliveryMap" role="region" aria-labelledby="locationLabel"></div><div class="location-actions"><button class="btn" type="button" id="useMapCenter">${tr('location_center')}</button></div><p class="field-help" id="locationStatus" aria-live="polite">${tr('location_not_selected')}</p><a id="locationLink" target="_blank" rel="noopener" hidden>${tr('location_open')}</a><span class="err" id="locationError" hidden></span></div>
     ${hasCustom ? '<p class="order-note">' + tr('custom_payment_notice') + ((S.instapay || S.vodafone_cash) ? '<br><b>' + tr('custom_pay_numbers', { num: S.instapay || S.vodafone_cash }) + '</b>' : '') + '</p>' : ''}
     <div class="field"><label>${tr('f_pay')}</label><div class="pay">${pays.map(([v, l], i) => `<label><input type="radio" name="pay" id="pay-${v}" value="${v}" ${i === 0 ? 'checked' : ''}> ${l}</label>`).join('')}</div><span class="err" id="paymentError" hidden></span>${!pays.length ? '<p class="err">' + tr('payment_unavailable') + '</p>' : ''}</div>
     <div class="transfer-box" id="transferBox" hidden>

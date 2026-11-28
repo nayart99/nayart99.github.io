@@ -187,6 +187,8 @@ const cfg = { allProducts, site: settings, i18nDefaults: { announce_offer: STRIN
     .proof img{max-width:100%;max-height:340px;border:1px solid var(--line);border-radius:8px;background:#fff}
     .pay-check{margin:10px 0 0;font-size:.88rem;color:var(--ink)}
     .dlab{display:flex;flex-direction:column;gap:4px;font-size:.82rem;color:var(--soft);flex:1}
+    .wa-off{display:flex;flex-wrap:wrap;gap:12px;justify-content:space-between;align-items:center;border:2px solid #D98B00;background:#FFF8E6;border-radius:12px;padding:14px 16px;margin-bottom:16px}
+    .wa-off>div:first-child{flex:1 1 360px;display:grid;gap:4px}.wa-off span{color:var(--soft);font-size:.88rem}.wa-off ol{margin:6px 0 0;padding-inline-start:20px;font-size:.86rem;display:grid;gap:2px}
     .failed{border:2px solid #C62828;background:#FFF3F2;border-radius:12px;padding:14px 16px;margin-bottom:16px}.failed h2{font-size:1rem;margin:0 0 10px;color:#9B1C1C}
     .fo{display:flex;flex-wrap:wrap;gap:10px;justify-content:space-between;align-items:center;padding:10px 0;border-top:1px dashed #E7B4B0}.fo-main{flex:1 1 320px;font-size:.9rem}.fo-sub{color:var(--soft);font-size:.82rem;margin-top:3px}
     .tag.ship{color:#1F4E79;background:#EAF2FB;border-color:#BCD3EA;font-weight:600}
@@ -362,6 +364,7 @@ const cfg = { allProducts, site: settings, i18nDefaults: { announce_offer: STRIN
 
       <section id="vOrders">
       <div class="failed" id="failedBox" hidden></div>
+      <div class="wa-off" id="waBox" hidden></div>
       <div class="kpis">
         <div class="kpi hot"><span>طلبات جديدة</span><b class="num" id="kNew">0</b><small>بحاجة لتأكيد</small></div>
         <div class="kpi"><span>قيد التنفيذ</span><b class="num" id="kWork">0</b><small>مؤكدة وقيد التجهيز</small></div>
@@ -485,6 +488,19 @@ const cfg = { allProducts, site: settings, i18nDefaults: { announce_offer: STRIN
     const replyTag = (o) => { const r = String(o.customer_reply || ''); if (!r) return ''; return /ألغى/.test(r) ? '<span class="tag flag">❌ العميل ألغى</span>' : /عدّل/.test(r) ? `<span class="tag review">${/أكّد/.test(r) ? '✅ أكّد · ' : ''}✏️ عدّل العنوان</span>` : '<span class="tag paid">✅ العميل أكّد</span>'; };
     /* orders the website could not save automatically (network / server error): kept safe until the owner adds them */
     const FAIL_WHY = (e) => /lock/i.test(e) ? 'السيرفر كان مشغول' : /invalid_phone/.test(e) ? 'رقم الموبايل مش مقبول' : /location/.test(e) ? 'موقع التوصيل ناقص' : /customer_required/.test(e) ? 'بيانات العميل ناقصة' : /custom_prepayment/.test(e) ? 'لوحة من صورة بالدفع عند الاستلام' : /network|backup/i.test(e) ? 'النت عند العميل قطع' : e;
+    /* is the WhatsApp number (TextMeBot) linked? if not, customer messages and order alerts are not going out */
+    async function checkWhatsApp() {
+      const box = $('waBox'); if (!box || DEMO) return;
+      try {
+        const w = await api('whatsapp_status');
+        if (!w.has_key || w.connected) { box.hidden = true; return; }
+        box.innerHTML = `<div><b>⚠️ واتساب الرسايل التلقائية مش متصل</b><span>رسايل التأكيد للعملاء وتنبيهات الأوردرات واقفة لحد ما تربط رقم الواتساب (01120913300).</span>
+          <ol><li>دوس «اربط الواتساب» — هيفتح صفحة فيها كود QR.</li><li>على موبايل الرقم ده: واتساب ← الإعدادات ← الأجهزة المرتبطة ← ربط جهاز، وصوّر الكود.</li><li>ارجع هنا ودوس «اتأكد».</li></ol></div>
+          <div class="acts"><a class="btn p" href="${esc(w.link)}" target="_blank" rel="noopener noreferrer">اربط الواتساب (QR)</a><button class="btn" id="waRecheck">اتأكد</button></div>`;
+        box.hidden = false;
+        $('waRecheck').onclick = async () => { $('waRecheck').disabled = true; await checkWhatsApp(); if ($('waBox').hidden) toast('✓ الواتساب متصل'); else { $('waRecheck').disabled = false; toast('لسه مش متصل'); } };
+      } catch { box.hidden = true; }
+    }
     function renderFailed() {
       const box = $('failedBox'); if (!box) return;
       box.hidden = !failedOrders.length; if (!failedOrders.length) { box.innerHTML = ''; return; }
@@ -537,6 +553,7 @@ const cfg = { allProducts, site: settings, i18nDefaults: { announce_offer: STRIN
         $('login').hidden = true; $('app').hidden = false; $('demoBar').hidden = !DEMO;
         if (!DEMO) try { localStorage.setItem('nay-owner', '1'); } catch {} // the owner's own visits to the website are not counted
         if (j.couriers) couriers = j.couriers; failedOrders = j.failed || []; load(j.orders); renderFailed(); timer = setInterval(sync, 45000);
+        checkWhatsApp();
         return true;
       } catch (e) {
         const m = e.message;

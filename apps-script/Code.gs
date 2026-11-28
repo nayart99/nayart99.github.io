@@ -284,7 +284,7 @@ function whatsappStatus() {
   const html = String(r.getContentText() || '').split(key).join('');
   const imgs = (html.match(/<img[^>]+src=["']([^"']+)["']/gi) || []).map(function (t) { return t.replace(/^.*src=["']/i, '').replace(/["']$/, ''); });
   const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400);
-  return { ok: true, code: r.getResponseCode(), text: text, images: imgs.slice(0, 3).map(function (u) { return u.indexOf('data:') === 0 ? u : (u.indexOf('http') === 0 ? u : 'https://api.textmebot.com/' + u.replace(/^\//, '')); }), connected: /connected/i.test(text) && !/disconnected|not connected/i.test(text) };
+  return { ok: true, code: r.getResponseCode(), text: text, images: imgs.slice(0, 3).map(function (u) { return u.indexOf('data:') === 0 ? u : (u.indexOf('http') === 0 ? u : 'https://api.textmebot.com/' + u.replace(/^\//, '')); }), connected: !/connect your number|disconnected|not connected|trial period is over/i.test(text) && /subscription is active/i.test(text) };
 }
 /** Run from the editor: shows what the TextMeBot connection page says (no key is logged). */
 function testWhatsAppStatus() { const s = whatsappStatus(); console.log('HTTP ' + s.code + ' | connected: ' + s.connected + ' | ' + s.text); console.log('images: ' + (s.images || []).map(function (u) { return u.slice(0, 60) + '… (' + u.length + ' chars)'; }).join(' , ')); }
@@ -977,6 +977,7 @@ function admin(d) {
   const sh = sheet(ss, 'Orders', ORDERS_HEADERS);
   if (d.action === 'list') return { ok: true, statuses: STATUSES, orders: listOrders(sh), couriers: getCouriers(), failed: listFailed(ss) };
   if (d.action === 'failed_import') return importFailed(ss, String(d.id || ''));
+  if (d.action === 'whatsapp_status') { const w = whatsappStatus(); return { ok: true, has_key: !!cfg('TEXTMEBOT_KEY'), connected: !!w.connected, info: w.text || w.error || '', link: cfg('TEXTMEBOT_KEY') ? 'https://api.textmebot.com/status.php?apikey=' + encodeURIComponent(cfg('TEXTMEBOT_KEY')) : '' }; }
   if (d.action === 'failed_dismiss') { markFailed(String(d.id || ''), 'dismissed'); return { ok: true }; }
   if (d.action === 'couriers_save') { const list = cleanCouriers(d.couriers); if (!list.length) return { ok: false, error: 'no_couriers' }; PropertiesService.getScriptProperties().setProperty('COURIERS', JSON.stringify(list)); return { ok: true, couriers: list }; }
   if (d.action === 'visits') return visitStats(ss, d);

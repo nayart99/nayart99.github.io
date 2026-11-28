@@ -493,7 +493,17 @@ const cfg = { allProducts, site: settings, i18nDefaults: { announce_offer: STRIN
       const box = $('waBox'); if (!box || DEMO) return;
       try {
         const w = await api('whatsapp_status');
-        if (!w.has_key || w.connected) { box.hidden = true; return; }
+        if (!w.has_key) { box.hidden = true; return; }
+        if (w.connected && w.replies) { box.hidden = true; return; }
+        if (w.connected) {
+          box.innerHTML = `<div><b>💬 خطوة أخيرة: خلّي العميل يرد جوه الشات</b><span>لما الخطوة دي تخلص، رسالة الأوردر هتقول للعميل «رُد بـ 1 تأكيد / 2 تعديل العنوان / 3 إلغاء»، وردّه يتسجل هنا لوحده.</span>
+            <ol><li>انسخ اللينك ده: <code id="waHook" style="direction:ltr;unicode-bidi:embed;word-break:break-all;font-size:.75rem">${esc(w.hook_url)}</code></li><li>دوس «افتح صفحة الـWebhook»، والزق اللينك في الخانة واحفظ.</li><li>من موبايلك ابعت كلمة <b>تجربة</b> لرقم 01120913300، ولما يرد عليك دوس «اتأكد».</li></ol></div>
+            <div class="acts"><button class="btn" id="waCopy">انسخ اللينك</button><a class="btn p" href="${esc(w.hook_page)}" target="_blank" rel="noopener noreferrer">افتح صفحة الـWebhook</a><button class="btn" id="waRecheck">اتأكد</button></div>`;
+          box.hidden = false;
+          $('waCopy').onclick = async () => { try { await navigator.clipboard.writeText(w.hook_url); toast('✓ اتنسخ'); } catch { toast('انسخه يدوي'); } };
+          $('waRecheck').onclick = async () => { $('waRecheck').disabled = true; await checkWhatsApp(); if ($('waBox').hidden) toast('✓ ردود العملاء متوصلة'); else { $('waRecheck').disabled = false; toast('لسه موصلتش رسالة التجربة'); } };
+          return;
+        }
         box.innerHTML = `<div><b>⚠️ واتساب الرسايل التلقائية مش متصل</b><span>رسايل التأكيد للعملاء وتنبيهات الأوردرات واقفة لحد ما تربط رقم الواتساب (01120913300).</span>
           <ol><li>دوس «اربط الواتساب» — هيفتح صفحة فيها كود QR.</li><li>على موبايل الرقم ده: واتساب ← الإعدادات ← الأجهزة المرتبطة ← ربط جهاز، وصوّر الكود.</li><li>ارجع هنا ودوس «اتأكد».</li></ol></div>
           <div class="acts"><a class="btn p" href="${esc(w.link)}" target="_blank" rel="noopener noreferrer">اربط الواتساب (QR)</a><button class="btn" id="waRecheck">اتأكد</button></div>`;

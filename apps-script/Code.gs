@@ -71,6 +71,7 @@ const PREVIEW_HEADERS = ['Date', 'Mimi key', 'Device', 'Canvas (in)', 'Colors', 
 
 function doPost(e) {
   try {
+    if (e && e.parameter && e.parameter.wh) return json(waInbound(e));
     const data = JSON.parse(e.postData.contents);
     if (data && data.data && data.event && !data.type) return json(kashierWebhook(data));
     if (data.type === 'order') return json(safeSaveOrder(data));
@@ -314,17 +315,111 @@ function testWhatsAppStatus() { const s = whatsappStatus(); console.log('HTTP ' 
 function messageCustomer(o, hasCustom) {
   if (String(cfg('CUSTOMER_WHATSAPP') || 'on').toLowerCase() === 'off') return;
   const c = o.customer || {}, ar = o.lang === 'ar', first = String(c.name || '').trim().split(/\s+/)[0] || '';
+  const chat = !!cfg('WA_INBOUND_AT') && String(cfg('WA_REPLY_MODE') || 'chat') !== 'links'; // replies come back through the TextMeBot webhook
   const money = function (n) { return ar ? Number(n || 0).toLocaleString('en-US') + ' ج.م' : 'EGP ' + Number(n || 0).toLocaleString('en-US'); };
   const lines = (o.items || []).map(function (i) { return '• ' + i.name + ' (' + (i.display || i.option || '') + ') × ' + i.qty; }).join('\n');
   const text = ar
     ? 'أهلًا ' + first + ' 🤍\nوصلنا طلبك من NAY ART 🎨\nرقم الأوردر: ' + o.id + '\n\n' + lines + '\nالتوصيل: ' + money(o.delivery) + '\nالإجمالي: ' + money(o.total) + '\nالدفع: ' + (o.payment_label || o.payment) +
       '\nالعنوان: ' + (c.city || '') + ' – ' + (c.address || '') + (hasCustom ? '\n\n🎨 هنبعتلك تصميم لوحتك هنا خلال 48 ساعة من تأكيد الدفع، واللوحة بتاخد 10 أيام تنفيذ بعد اعتمادك للتصميم.' : '') +
-      '\n\nمن فضلك أكّد الأوردر بضغطة واحدة:\n✅ تأكيد الأوردر:\n' + orderLink(o, 'confirm') + '\n\n✏️ تعديل العنوان:\n' + orderLink(o, 'edit') + '\n\n❌ إلغاء الأوردر:\n' + orderLink(o, 'cancel') + '\n\nشكرًا لاختيارك NAY ART ✨'
+      (chat ? '\n\nرُد على الرسالة دي برقم واحد بس 👇\n1️⃣  تأكيد الأوردر\n2️⃣  تعديل العنوان\n3️⃣  إلغاء الأوردر' : '\n\nمن فضلك أكّد الأوردر بضغطة واحدة:\n✅ تأكيد الأوردر:\n' + orderLink(o, 'confirm') + '\n\n✏️ تعديل العنوان:\n' + orderLink(o, 'edit') + '\n\n❌ إلغاء الأوردر:\n' + orderLink(o, 'cancel')) + '\n\nشكرًا لاختيارك NAY ART ✨'
     : 'Hi ' + first + ' 🤍\nWe received your NAY ART order 🎨\nOrder number: ' + o.id + '\n\n' + lines + '\nDelivery: ' + money(o.delivery) + '\nTotal: ' + money(o.total) + '\nPayment: ' + (o.payment_label || o.payment) +
       '\nAddress: ' + (c.city || '') + ' – ' + (c.address || '') + (hasCustom ? '\n\n🎨 We will send your canvas design here within 48 hours of payment confirmation; production takes 10 days after you approve the design.' : '') +
-      '\n\nPlease confirm your order with one tap:\n✅ Confirm the order:\n' + orderLink(o, 'confirm') + '\n\n✏️ Change the address:\n' + orderLink(o, 'edit') + '\n\n❌ Cancel the order:\n' + orderLink(o, 'cancel') + '\n\nThank you for choosing NAY ART ✨';
+      (chat ? '\n\nReply to this message with one number 👇\n1️⃣  Confirm the order\n2️⃣  Change the address\n3️⃣  Cancel the order' : '\n\nPlease confirm your order with one tap:\n✅ Confirm the order:\n' + orderLink(o, 'confirm') + '\n\n✏️ Change the address:\n' + orderLink(o, 'edit') + '\n\n❌ Cancel the order:\n' + orderLink(o, 'cancel')) + '\n\nThank you for choosing NAY ART ✨';
   return sendWhatsAppTo(c.phone, text, o.id);
 }
+/* ---------- customer replies inside the WhatsApp chat (TextMeBot webhook) ---------- */
+const EXEC_URL = 'https://script.google.com/macros/s/AKfycbxR7_09rc82jUX4oQgKoIFSWtoYr6ms234x_rBclJmon0jzfWTj2Lg2nFrKDFO0mmIO/exec';
+function waHookSecret() {
+  let k = cfg('WA_HOOK_SECRET');
+  if (!k) { k = Utilities.getUuid().replace(/-/g, ''); PropertiesService.getScriptProperties().setProperty('WA_HOOK_SECRET', k); }
+  return k;
+}
+function waHookUrl() { return EXEC_URL + '?wh=' + waHookSecret(); }
+/** Arabic digits → 0-9, lower case, emoji/punctuation dropped. */
+function waNorm(t) {
+  return String(t || '').replace(/[\u0660-\u0669]/g, function (d) { return String(d.charCodeAt(0) - 0x0660); }).replace(/[\u06F0-\u06F9]/g, function (d) { return String(d.charCodeAt(0) - 0x06F0); })
+    .replace(/[أإآ]/g, 'ا').replace(/ى/g, 'ي').replace(/ة/g, 'ه').toLowerCase().replace(/[^\w\u0600-\u06FF\s]/g, ' ').replace(/\s+/g, ' ').trim();
+}
+function waIntent(t) {
+  const n = waNorm(t);
+  if (/^1$|^1 |تاكيد|^اكد|اكدت|confirm|^yes$|^ok$|^تمام$|^موافق/.test(n)) return 'confirm';
+  if (/^2$|^2 |تعديل|غير العنوان|change|edit|address/.test(n)) return 'edit';
+  if (/^3$|^3 |الغاء|الغي|cancel/.test(n)) return 'cancel';
+  if (/^(نعم|ايوه|اه|yes|y)$/.test(n)) return 'yes';
+  if (/^(لا|no|n|لأ)$/.test(n)) return 'no';
+  return '';
+}
+/** The customer's newest order (by phone), with its row and values. */
+function waFindOrder(phone) {
+  const sh = sheet(book(), 'Orders', ORDERS_HEADERS), last = sh.getLastRow(); if (last < 2) return null;
+  const n = Math.min(400, last - 1), first = last - n + 1;
+  const vals = sh.getRange(first, 1, n, ORDERS_HEADERS.length).getValues();
+  for (let i = vals.length - 1; i >= 0; i--) {
+    if (egMobile(String(vals[i][C['Phone']]).replace(/^'/, '')) === phone) {
+      if (Date.now() - new Date(vals[i][0]).getTime() > 30 * 86400e3) return null;
+      return { sh: sh, r: first + i, v: vals[i], id: String(vals[i][C['Order ID']]) };
+    }
+  }
+  return null;
+}
+function waInbound(e) {
+  if (String(e.parameter.wh) !== cfg('WA_HOOK_SECRET')) return { ok: false };
+  let d = {}; try { d = JSON.parse(e.postData.contents); } catch (err) { d = e.parameter || {}; }
+  const from = egMobile(d.from), msg = String(d.message || d.text || '').slice(0, 500);
+  if (!cfg('WA_INBOUND_AT')) PropertiesService.getScriptProperties().setProperty('WA_INBOUND_AT', new Date().toISOString());
+  if (!from || !msg || from === egMobile(d.to) || String(d.from_me || d.fromMe || '') === 'true') return { ok: true }; // ignore our own messages
+  return { ok: true, handled: waHandle(from, msg) };
+}
+function waHandle(from, msg) {
+  const cache = CacheService.getScriptCache(), ck = 'wa:' + from, pending = cache.get(ck) || '';
+  const intent = waIntent(msg), owner = egMobile(cfg('WHATSAPP_PHONE'));
+  if (from === owner && /^(test|تجربه|تجربة)$/i.test(waNorm(msg))) { sendWhatsAppTo(from, '✅ ردود العملاء على الواتساب متوصلة بالداشبورد.', 'hook test'); return 'test'; }
+  const f = waFindOrder(from);
+  if (!f) { waLog('in', from, 'in', msg); return 'no_order'; }
+  const ar = String(f.v[C['Language']] || 'ar') !== 'en', id = f.id, status = f.v[C['Status']];
+  const say = function (a, en) { sendWhatsAppTo(from, ar ? a : en, id + ' reply'); };
+  const act = function (action, extra) { const x = { id: id, k: orderKey(id), action: action }; Object.keys(extra || {}).forEach(function (k) { x[k] = extra[k]; }); return orderAction(x); };
+  waLog('in ' + id, from, 'in', msg);
+  // waiting for the new address
+  if (pending === 'address' && waNorm(msg).length >= 8) {
+    cache.remove(ck);
+    const res = act('address', { address: msg, city: String(f.v[C['Governorate']] || '') });
+    if (res.ok) say('✏️ تم تعديل العنوان لـ:\n' + msg.replace(/\s+/g, ' ').trim() + '\n\nلو محتاج تغيّر حاجة تانية ابعت 2.', '✏️ Address updated to:\n' + msg.replace(/\s+/g, ' ').trim() + '\n\nSend 2 to change it again.');
+    else say('معلش، مقدرناش نعدّل العنوان دلوقتي (الأوردر بقى ' + status + '). هنكلمك هنا.', 'Sorry, the address can no longer be changed (order is ' + status + '). We will message you here.');
+    return 'address';
+  }
+  if (pending === 'cancel' && (intent === 'yes' || intent === 'cancel')) {
+    cache.remove(ck);
+    const res = act('cancel', { reason: 'من شات الواتساب' });
+    if (res.ok) say('❌ تم إلغاء الأوردر ' + id + '.\nلو غيّرت رأيك اطلب تاني من nayarts.com 🤍', '❌ Order ' + id + ' is cancelled.\nIf you change your mind, order again at nayarts.com 🤍');
+    else say('الأوردر مينفعش يتلغي دلوقتي (حالته: ' + status + '). هنكلمك هنا.', 'This order can no longer be cancelled (status: ' + status + '). We will message you here.');
+    return 'cancel';
+  }
+  if (pending === 'cancel' && intent === 'no') { cache.remove(ck); say('تمام 🤍 الأوردر لسه شغال.', 'Great 🤍 your order stays active.'); return 'keep'; }
+  if (LOCKED_FOR_CUSTOMER.indexOf(status) >= 0 && intent && intent !== 'yes' && intent !== 'no') {
+    say(status === 'ملغي' ? 'الأوردر ' + id + ' ملغي. لو عايز تطلب تاني: nayarts.com' : 'الأوردر ' + id + ' بقى «' + status + '»، فمينفعش يتعدّل من هنا. هنرد عليك هنا حالًا.', status === 'ملغي' ? 'Order ' + id + ' is cancelled. To order again: nayarts.com' : 'Order ' + id + ' is already in progress, so it can no longer be changed here. We will reply to you shortly.');
+    return 'locked';
+  }
+  if (intent === 'confirm') {
+    const res = act('confirm');
+    if (res.ok) say('✅ شكرًا! أكّدنا الأوردر ' + id + '.\nهنبلغك هنا أول ما يتشحن 🚚', '✅ Thank you! Order ' + id + ' is confirmed.\nWe will let you know here as soon as it ships 🚚');
+    return 'confirm';
+  }
+  if (intent === 'edit') {
+    cache.put(ck, 'address', 3600);
+    say('ابعت العنوان الجديد بالتفصيل في رسالة واحدة ✏️\n(المنطقة – الشارع – رقم العمارة – الدور – الشقة – علامة مميزة)', 'Send the new address in one message ✏️\n(area – street – building – floor – apartment – landmark)');
+    return 'ask_address';
+  }
+  if (intent === 'cancel') {
+    cache.put(ck, 'cancel', 3600);
+    say('متأكد إنك عايز تلغي الأوردر ' + id + '؟\nابعت 3 تاني للتأكيد، أو «لا» لو هتكمّل.', 'Are you sure you want to cancel order ' + id + '?\nSend 3 again to confirm, or "no" to keep it.');
+    return 'ask_cancel';
+  }
+  return 'free_text'; // anything else stays in the chat for the team to answer
+}
+/** Run from the editor: shows the link to paste into TextMeBot's webhook page. */
+function showWhatsAppHook() { console.log('Webhook URL: ' + waHookUrl() + '\nreplies active: ' + !!cfg('WA_INBOUND_AT')); }
+
 /** Rebuilds an order from its sheet row (for re-sending the customer message). */
 function orderFromRow(v) {
   const H = {}; ORDERS_HEADERS.forEach(function (h, i) { H[h] = v[i]; });
@@ -1035,7 +1130,7 @@ function admin(d) {
   const sh = sheet(ss, 'Orders', ORDERS_HEADERS);
   if (d.action === 'list') return { ok: true, statuses: STATUSES, orders: listOrders(sh), couriers: getCouriers(), failed: listFailed(ss) };
   if (d.action === 'failed_import') return importFailed(ss, String(d.id || ''));
-  if (d.action === 'whatsapp_status') { const w = whatsappStatus(); return { ok: true, has_key: !!cfg('TEXTMEBOT_KEY'), connected: !!w.connected, info: w.text || w.error || '', link: cfg('TEXTMEBOT_KEY') ? 'https://api.textmebot.com/status.php?apikey=' + encodeURIComponent(cfg('TEXTMEBOT_KEY')) : '' }; }
+  if (d.action === 'whatsapp_status') { const w = whatsappStatus(); return { ok: true, has_key: !!cfg('TEXTMEBOT_KEY'), connected: !!w.connected, info: w.text || w.error || '', replies: !!cfg('WA_INBOUND_AT'), hook_url: waHookUrl(), hook_page: cfg('TEXTMEBOT_KEY') ? 'https://api.textmebot.com/webhook.php?apikey=' + encodeURIComponent(cfg('TEXTMEBOT_KEY')) : '', link: cfg('TEXTMEBOT_KEY') ? 'https://api.textmebot.com/status.php?apikey=' + encodeURIComponent(cfg('TEXTMEBOT_KEY')) : '' }; }
   if (d.action === 'failed_dismiss') { markFailed(String(d.id || ''), 'dismissed'); return { ok: true }; }
   if (d.action === 'couriers_save') { const list = cleanCouriers(d.couriers); if (!list.length) return { ok: false, error: 'no_couriers' }; PropertiesService.getScriptProperties().setProperty('COURIERS', JSON.stringify(list)); return { ok: true, couriers: list }; }
   if (d.action === 'visits') return visitStats(ss, d);

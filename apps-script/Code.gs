@@ -351,6 +351,8 @@ function resendCustomerMessage(id) {
   });
   if (!ids.length) console.log('no recent order without a message');
 }
+/** Run from the editor: re-sends the confirmation WhatsApp for the newest order only. */
+function resendNewestOrder() { const sh = sheet(book(), 'Orders', ORDERS_HEADERS); resendCustomerMessage(String(sh.getRange(sh.getLastRow(), 2).getValue())); }
 /** Run from the editor: shows the last 3 orders and whether each phone is a valid Egyptian mobile (sends nothing). */
 function lastOrdersCheck() {
   const sh = sheet(book(), 'Orders', ORDERS_HEADERS), n = Math.min(3, sh.getLastRow() - 1);

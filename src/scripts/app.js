@@ -975,14 +975,14 @@ if (payPage) {
   const R0 = 88;
   // upright labels in the middle of each slice (like a game-show wheel): white lines, then a gold line
   const label = (i, small, big) => {
-    const [cx, cy] = pt(i * step, R0 * 0.6), all = [...small.map((t) => ({ t, b: 0 })), ...big.map((t) => ({ t, b: 1 }))];
+    const [cx, cy] = pt(i * step, R0 * 0.62), all = [...small.map((t) => ({ t, b: 0 })), ...big.map((t) => ({ t, b: 1 }))];
     const h = all.reduce((a, l) => a + (l.b ? 12.5 : 9.6), 0); let y = cy - h / 2;
     return `<text class="wh-lbl" text-anchor="middle">${all.map((l) => { y += l.b ? 12.5 : 9.6; return `<tspan x="${f2(cx)}" y="${f2(y - (l.b ? 2.6 : 1.9))}"${l.b ? ' class="wh-big"' : ''}>${escapeHTML(l.t)}</tspan>`; }).join('')}</text>`;
   };
   // painting name (one word per line) with the gold price under it
   const nameTag = (i, words, price) => {
-    const [cx, cy] = pt(i * step, R0 * 0.6), h = words.length * 9.6 + 11; let y = cy - h / 2;
-    return `<text class="wh-lbl" text-anchor="middle">${words.map((w) => { y += 9.6; return `<tspan x="${f2(cx)}" y="${f2(y - 1.9)}">${escapeHTML(w)}</tspan>`; }).join('')}<tspan class="wh-pr" x="${f2(cx)}" y="${f2(y + 9.2)}">EGP ${price}</tspan></text>`;
+    const [cx, cy] = pt(i * step, R0 * 0.62), h = words.length * 8.9 + 10; let y = cy - h / 2;
+    return `<text class="wh-lbl" text-anchor="middle">${words.map((w) => { y += 8.9; return `<tspan x="${f2(cx)}" y="${f2(y - 1.8)}">${escapeHTML(w)}</tspan>`; }).join('')}<tspan class="wh-pr" x="${f2(cx)}" y="${f2(y + 8.6)}">EGP ${price}</tspan></text>`;
   };
   const svg = () => {
     const R = R0, bulbs = 28;

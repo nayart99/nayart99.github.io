@@ -275,13 +275,14 @@ function waLog(tag, to, ok, reply) {
 /** Sends through TextMeBot; waits and retries when it asks to slow down (two messages per order go out back to back). */
 function sendWhatsAppTo(phone, text, tag) {
   const key = cfg('TEXTMEBOT_KEY'); if (!key) return false;
-  const p = egMobile(phone);
+  const lid = /^\d{6,20}@lid$/.test(String(phone || '')) ? String(phone) : ''; // WhatsApp hidden-number id (reply into that chat)
+  const p = lid || egMobile(phone);
   if (!p) { waLog(tag, phone, false, 'not an Egyptian mobile number'); return false; }
   let body = '', code = 0;
   for (let n = 0; n < 3; n++) {
     if (n) Utilities.sleep(7000);
     try {
-      const r = UrlFetchApp.fetch('https://api.textmebot.com/send.php?recipient=%2B' + p + '&apikey=' + encodeURIComponent(key) + '&text=' + encodeURIComponent(text), { muteHttpExceptions: true });
+      const r = UrlFetchApp.fetch('https://api.textmebot.com/send.php?recipient=' + (lid ? encodeURIComponent(lid) : '%2B' + p) + '&apikey=' + encodeURIComponent(key) + '&text=' + encodeURIComponent(text), { muteHttpExceptions: true });
       code = r.getResponseCode(); body = String(r.getContentText() || '').split(key).join('').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 300);
     } catch (err) { code = 0; body = String(err); }
     console.log('TextMeBot to +' + p + ': HTTP ' + code + ' ' + body);
@@ -419,6 +420,13 @@ function waHandle(from, msg) {
     return 'ask_cancel';
   }
   return 'free_text'; // anything else stays in the chat for the team to answer
+}
+/** Run from the editor: replies into the chat of the last person who messaged the webhook (checks that hidden-number chats can be answered). */
+function testReplyLastSender() {
+  const sh = book().getSheetByName('WhatsApp log'); const v = sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues().reverse();
+  const row = v.filter(function (r) { return r[1] === 'hook raw'; })[0]; if (!row) { console.log('no incoming message yet'); return; }
+  const to = String(row[2]).replace(/^'/, ''); console.log('reply to ' + to.replace(/\d{6}(?=\d{2}@)/, '******'));
+  console.log('sent ok: ' + sendWhatsAppTo(to, '✅ تجربة رد من NAY ART على الشات.', 'reply test'));
 }
 /** Run from the editor: last lines of the "WhatsApp log" sheet + webhook state. */
 function waDebug() {

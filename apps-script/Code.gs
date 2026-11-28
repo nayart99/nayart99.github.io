@@ -315,7 +315,7 @@ function testWhatsAppStatus() { const s = whatsappStatus(); console.log('HTTP ' 
 function messageCustomer(o, hasCustom) {
   if (String(cfg('CUSTOMER_WHATSAPP') || 'on').toLowerCase() === 'off') return;
   const c = o.customer || {}, ar = o.lang === 'ar', first = String(c.name || '').trim().split(/\s+/)[0] || '';
-  const chat = !!cfg('WA_INBOUND_AT') && String(cfg('WA_REPLY_MODE') || 'chat') !== 'links'; // replies come back through the TextMeBot webhook
+  const chat = !!cfg('WA_INBOUND_OK') && String(cfg('WA_REPLY_MODE') || 'chat') !== 'links'; // replies come back through the TextMeBot webhook
   const money = function (n) { return ar ? Number(n || 0).toLocaleString('en-US') + ' ج.م' : 'EGP ' + Number(n || 0).toLocaleString('en-US'); };
   const lines = (o.items || []).map(function (i) { return '• ' + i.name + ' (' + (i.display || i.option || '') + ') × ' + i.qty; }).join('\n');
   const text = ar
@@ -369,8 +369,8 @@ function waInbound(e) {
   if (d && d.data && typeof d.data === 'object') d = d.data; // some senders wrap the message
   if (cfg('WA_HOOK_DEBUG') !== 'off') waLog('hook raw', String(d.from || ''), 'in', (e.postData ? e.postData.type + ' ' : '') + raw);
   const from = egMobile(d.from), msg = String(d.message || d.text || '').slice(0, 500);
-  if (!cfg('WA_INBOUND_AT')) PropertiesService.getScriptProperties().setProperty('WA_INBOUND_AT', new Date().toISOString());
-  if (!from || !msg || from === egMobile(d.to) || String(d.from_me || d.fromMe || '') === 'true') return { ok: true }; // ignore our own messages
+  if (!from || !msg || from === egMobile(d.to) || String(d.from_me || d.fromMe || '') === 'true') return { ok: true }; // ignore our own messages / pings
+  if (!cfg('WA_INBOUND_OK')) PropertiesService.getScriptProperties().setProperty('WA_INBOUND_OK', new Date().toISOString()); // a real customer message came through
   return { ok: true, handled: waHandle(from, msg) };
 }
 function waHandle(from, msg) {
@@ -422,13 +422,13 @@ function waHandle(from, msg) {
 }
 /** Run from the editor: last lines of the "WhatsApp log" sheet + webhook state. */
 function waDebug() {
-  console.log('replies active since: ' + (cfg('WA_INBOUND_AT') || 'never'));
+  console.log('replies active since: ' + (cfg('WA_INBOUND_OK') || 'never'));
   const sh = book().getSheetByName('WhatsApp log'); if (!sh || sh.getLastRow() < 2) { console.log('no log yet'); return; }
   const n = Math.min(8, sh.getLastRow() - 1);
   sh.getRange(sh.getLastRow() - n + 1, 1, n, 5).getValues().forEach(function (r) { console.log(Utilities.formatDate(new Date(r[0]), 'Africa/Cairo', 'HH:mm:ss') + ' | ' + r[1] + ' | ' + String(r[2]).replace(/\d{5}(\d{2})$/, '*****$1') + ' | ' + r[3] + ' | ' + String(r[4]).slice(0, 200)); });
 }
 /** Run from the editor: shows the link to paste into TextMeBot's webhook page. */
-function showWhatsAppHook() { console.log('Webhook URL: ' + waHookUrl() + '\nreplies active: ' + !!cfg('WA_INBOUND_AT')); }
+function showWhatsAppHook() { console.log('Webhook URL: ' + waHookUrl() + '\nreplies active: ' + !!cfg('WA_INBOUND_OK')); }
 
 /** Rebuilds an order from its sheet row (for re-sending the customer message). */
 function orderFromRow(v) {
@@ -1140,7 +1140,7 @@ function admin(d) {
   const sh = sheet(ss, 'Orders', ORDERS_HEADERS);
   if (d.action === 'list') return { ok: true, statuses: STATUSES, orders: listOrders(sh), couriers: getCouriers(), failed: listFailed(ss) };
   if (d.action === 'failed_import') return importFailed(ss, String(d.id || ''));
-  if (d.action === 'whatsapp_status') { const w = whatsappStatus(); return { ok: true, has_key: !!cfg('TEXTMEBOT_KEY'), connected: !!w.connected, info: w.text || w.error || '', replies: !!cfg('WA_INBOUND_AT'), hook_url: waHookUrl(), hook_page: cfg('TEXTMEBOT_KEY') ? 'https://api.textmebot.com/webhook.php?apikey=' + encodeURIComponent(cfg('TEXTMEBOT_KEY')) : '', link: cfg('TEXTMEBOT_KEY') ? 'https://api.textmebot.com/status.php?apikey=' + encodeURIComponent(cfg('TEXTMEBOT_KEY')) : '' }; }
+  if (d.action === 'whatsapp_status') { const w = whatsappStatus(); return { ok: true, has_key: !!cfg('TEXTMEBOT_KEY'), connected: !!w.connected, info: w.text || w.error || '', replies: !!cfg('WA_INBOUND_OK'), hook_url: waHookUrl(), hook_page: cfg('TEXTMEBOT_KEY') ? 'https://api.textmebot.com/webhook.php?apikey=' + encodeURIComponent(cfg('TEXTMEBOT_KEY')) : '', link: cfg('TEXTMEBOT_KEY') ? 'https://api.textmebot.com/status.php?apikey=' + encodeURIComponent(cfg('TEXTMEBOT_KEY')) : '' }; }
   if (d.action === 'failed_dismiss') { markFailed(String(d.id || ''), 'dismissed'); return { ok: true }; }
   if (d.action === 'couriers_save') { const list = cleanCouriers(d.couriers); if (!list.length) return { ok: false, error: 'no_couriers' }; PropertiesService.getScriptProperties().setProperty('COURIERS', JSON.stringify(list)); return { ok: true, couriers: list }; }
   if (d.action === 'visits') return visitStats(ss, d);

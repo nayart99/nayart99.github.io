@@ -284,7 +284,7 @@ function whatsappStatus() {
   const html = String(r.getContentText() || '').split(key).join('');
   const imgs = (html.match(/<img[^>]+src=["']([^"']+)["']/gi) || []).map(function (t) { return t.replace(/^.*src=["']/i, '').replace(/["']$/, ''); });
   const text = html.replace(/<script[\s\S]*?<\/script>|<style[\s\S]*?<\/style>/gi, ' ').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 400);
-  return { ok: true, code: r.getResponseCode(), text: text, images: imgs.slice(0, 3).map(function (u) { return u.indexOf('data:') === 0 ? u : (u.indexOf('http') === 0 ? u : 'https://api.textmebot.com/' + u.replace(/^\//, '')); }), connected: !/connect your number|disconnected|not connected|trial period is over/i.test(text) && /subscription is active/i.test(text) };
+  return { ok: true, code: r.getResponseCode(), text: text, images: imgs.slice(0, 3).map(function (u) { return u.indexOf('data:') === 0 ? u : (u.indexOf('http') === 0 ? u : 'https://api.textmebot.com/' + u.replace(/^\//, '')); }), connected: /DB Status:\s*Connected/i.test(text) && /subscription is active/i.test(text) };
 }
 /** Run from the editor: shows what the TextMeBot connection page says (no key is logged). */
 function testWhatsAppStatus() { const s = whatsappStatus(); console.log('HTTP ' + s.code + ' | connected: ' + s.connected + ' | ' + s.text); console.log('images: ' + (s.images || []).map(function (u) { return u.slice(0, 60) + '… (' + u.length + ' chars)'; }).join(' , ')); }

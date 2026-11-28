@@ -60,8 +60,32 @@
   "custom_enabled": true,
   "wheel": {
     "enabled": true,
-    "win_chance": 0.5,
-    "price": 650,
-    "hours": 48
+    "hours": 48,
+    "prizes": [
+      {
+        "type": "price",
+        "slug": "starry-hollow",
+        "price": 600,
+        "chance": 70
+      },
+      {
+        "type": "price",
+        "slug": "*",
+        "price": 650,
+        "chance": 20
+      },
+      {
+        "type": "bogo50",
+        "chance": 5
+      },
+      {
+        "type": "luck",
+        "chance": 2
+      },
+      {
+        "type": "b2g1",
+        "chance": 3
+      }
+    ]
   }
 }

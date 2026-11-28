@@ -204,6 +204,7 @@ function saveOrderRow(o, opt) {
     row[C['Delivery latitude']] = c.location ? c.location.lat : ''; row[C['Delivery longitude']] = c.location ? c.location.lng : '';
     row[C['Delivery map']] = deliveryMap(c);
     if (o.wheel && o.wheel.slug) row[C['Internal notes']] = '🎡 خصم عجلة الحظ: ' + String(o.wheel.slug).slice(0, 60) + ' بـ' + Number(o.wheel.price || 0) + ' بدل ' + Number(o.wheel.was || 0);
+    else if (o.wheel && (o.wheel.type === 'bogo50' || o.wheel.type === 'b2g1')) row[C['Internal notes']] = '🎡 عجلة الحظ: ' + (o.wheel.type === 'bogo50' ? 'التانية بخصم 50%' : 'اشتري 2 والتالتة هدية') + ' — خصم ' + Number(o.wheel.discount || 0) + ' ج (الإجمالي بعد الخصم)';
     row[C['Payment status']] = o.payment === 'kashier' ? 'Awaiting online payment' : proofId ? 'Transfer submitted' : hasCustom ? 'Awaiting full payment' : 'Unconfirmed';
     row[C['Transfer proof']] = proofId; row[C['Transfer ref']] = String((o.transfer || {}).ref || '').slice(0, 60);
     if (proofCheck) { row[C['Transfer hash']] = proofCheck.hash; row[C['Proof check']] = proofCheck.level + (proofCheck.reasons.length ? ': ' + proofCheck.reasons.join(' · ') : proofCheck.hold ? ': ' + proofCheck.hold : ''); }

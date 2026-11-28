@@ -427,7 +427,7 @@
   "loc_step_gps": "Swipe down from the top and turn on “Location” (GPS).",
   "wh_fab": "🎁 Try your luck",
   "wh_title": "Try your luck 🎁",
-  "wh_sub": "Spin the wheel once. If it stops on a painting, it's yours for {price} instead of {was}.",
+  "wh_sub": "Spin once and win a discount on your painting 🎁",
   "wh_spin": "Spin the wheel",
   "wh_spinning": "Spinning…",
   "wh_luck": "Next time",
@@ -441,5 +441,11 @@
   "wh_close": "Close",
   "wh_bar": "🎁 Your prize: “{name}” for {price} instead of {was}",
   "wh_left": "ends in",
-  "wh_tag": "Wheel prize"
+  "wh_tag": "Wheel prize",
+  "wh_win_bogo_p": "Order two paintings and get 50% off the second — yours for {h} hours.",
+  "wh_win_b2g1_p": "Order three paintings and the third is our gift — yours for {h} hours.",
+  "wh_bar_bogo": "🎁 Your prize: 50% off your second painting",
+  "wh_bar_b2g1": "🎁 Your prize: buy 2 paintings, get the 3rd free",
+  "wh_disc": "Wheel discount 🎁",
+  "wh_pick": "Pick your paintings"
 }

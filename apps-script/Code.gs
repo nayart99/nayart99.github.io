@@ -369,21 +369,56 @@ function waInbound(e) {
   let d = {}; try { d = JSON.parse(raw); } catch (err) { d = e.parameter || {}; }
   if (d && d.data && typeof d.data === 'object') d = d.data; // some senders wrap the message
   if (cfg('WA_HOOK_DEBUG') !== 'off') waLog('hook raw', String(d.from || ''), 'in', (e.postData ? e.postData.type + ' ' : '') + raw);
-  const from = egMobile(d.from), msg = String(d.message || d.text || '').slice(0, 500);
+  const chat = String(d.from || '').trim(), msg = String(d.message || d.text || '').slice(0, 500);
+  const from = /@lid$/.test(chat) ? (egMobile(d.from_pn || d.phone || d.from_number || '') || chat) : egMobile(chat);
   if (!from || !msg || from === egMobile(d.to) || String(d.from_me || d.fromMe || '') === 'true') return { ok: true }; // ignore our own messages / pings
   if (!cfg('WA_INBOUND_OK')) PropertiesService.getScriptProperties().setProperty('WA_INBOUND_OK', new Date().toISOString()); // a real customer message came through
-  return { ok: true, handled: waHandle(from, msg) };
+  return { ok: true, handled: waHandle(from, msg, String(d.from_name || '')) };
 }
-function waHandle(from, msg) {
-  const cache = CacheService.getScriptCache(), ck = 'wa:' + from, pending = cache.get(ck) || '';
-  const intent = waIntent(msg), owner = egMobile(cfg('WHATSAPP_PHONE'));
-  if (from === owner && /^(test|تجربه|تجربة)$/i.test(waNorm(msg))) { sendWhatsAppTo(from, '✅ ردود العملاء على الواتساب متوصلة بالداشبورد.', 'hook test'); return 'test'; }
+const WA_CONTACT_HEADERS = ['WhatsApp id', 'Phone', 'WhatsApp name', 'Linked', 'How'];
+function waContactPhone(id) {
+  const sh = book().getSheetByName('WhatsApp contacts'); if (!sh || sh.getLastRow() < 2) return '';
+  const hit = sh.getRange(2, 1, sh.getLastRow() - 1, 1).createTextFinder(id).matchEntireCell(true).findNext();
+  return hit ? String(sh.getRange(hit.getRow(), 2).getValue()).replace(/^'/, '') : '';
+}
+function waLink(id, phone, name, how) { sheet(book(), 'WhatsApp contacts', WA_CONTACT_HEADERS).appendRow([id, "'" + phone, name || '', new Date(), how]); }
+/** A recent open order whose customer first name matches the WhatsApp name (only when exactly one does). */
+function waMatchByName(name) {
+  const first = waNorm(name).split(' ')[0]; if (!first || first.length < 2) return '';
+  const sh = sheet(book(), 'Orders', ORDERS_HEADERS), last = sh.getLastRow(); if (last < 2) return '';
+  const n = Math.min(150, last - 1), vals = sh.getRange(last - n + 1, 1, n, ORDERS_HEADERS.length).getValues(), hits = {};
+  vals.forEach(function (v) {
+    if (Date.now() - new Date(v[0]).getTime() > 4 * 86400e3 || LOCKED_FOR_CUSTOMER.indexOf(v[C['Status']]) >= 0) return;
+    if (waNorm(v[C['Name']]).split(' ')[0] === first) hits[egMobile(String(v[C['Phone']]).replace(/^'/, ''))] = 1;
+  });
+  const phones = Object.keys(hits).filter(Boolean);
+  return phones.length === 1 ? phones[0] : '';
+}
+function waHandle(chat, msg, name) {
+  const cache = CacheService.getScriptCache(), ck = 'wa:' + chat, pending = cache.get(ck) || '';
+  const intent = waIntent(msg);
+  if (/^(test|تجربه)$/i.test(waNorm(msg))) { waLog('in', chat, 'in', msg); sendWhatsAppTo(chat, '✅ ردود العملاء على الواتساب متوصلة بالداشبورد.', 'hook test'); return 'test'; }
+  // WhatsApp may hide the number (…@lid): link that id to a customer once (saved link → name match → ask for the number)
+  let from = /@lid$/.test(chat) ? waContactPhone(chat) : chat, how = '';
+  if (!from) { const typed = egMobile((waNorm(msg).match(/(?:\+?20|0)?1[0125]\d{8}/) || [''])[0]); if (typed && waFindOrder(typed)) { from = typed; how = 'typed'; } }
+  if (!from && intent) { const byName = waMatchByName(name); if (byName) { from = byName; how = 'name'; } }
+  if (from && how) { waLink(chat, from, name, how); if (how === 'typed') cache.remove(ck); }
+  if (!from) {
+    waLog('in', chat, 'in', msg);
+    if (intent || pending === 'phone') { cache.put(ck, 'phone', 3600); sendWhatsAppTo(chat, 'عشان نوصل لأوردرك 🙏 ابعت رقم الموبايل اللي طلبت بيه.\nTo find your order, please send the mobile number you ordered with.', 'ask phone'); return 'ask_phone'; }
+    return 'unknown';
+  }
+  if (how === 'typed') {
+    const fo = waFindOrder(from), arT = String(fo.v[C['Language']] || 'ar') !== 'en';
+    sendWhatsAppTo(chat, arT ? 'تمام 🤍 لقينا أوردرك ' + fo.id + '.\nابعت 1 للتأكيد، 2 لتعديل العنوان، 3 للإلغاء.' : 'Found it 🤍 order ' + fo.id + '.\nSend 1 to confirm, 2 to change the address, 3 to cancel.', fo.id + ' reply');
+    return 'linked';
+  }
   const f = waFindOrder(from);
-  if (!f) { waLog('in', from, 'in', msg); return 'no_order'; }
+  if (!f) { waLog('in', chat, 'in', msg); return 'no_order'; }
   const ar = String(f.v[C['Language']] || 'ar') !== 'en', id = f.id, status = f.v[C['Status']];
-  const say = function (a, en) { sendWhatsAppTo(from, ar ? a : en, id + ' reply'); };
+  const say = function (a, en) { sendWhatsAppTo(chat, ar ? a : en, id + ' reply'); };
   const act = function (action, extra) { const x = { id: id, k: orderKey(id), action: action }; Object.keys(extra || {}).forEach(function (k) { x[k] = extra[k]; }); return orderAction(x); };
-  waLog('in ' + id, from, 'in', msg);
+  waLog('in ' + id, chat, 'in', msg);
   // waiting for the new address
   if (pending === 'address' && waNorm(msg).length >= 8) {
     cache.remove(ck);

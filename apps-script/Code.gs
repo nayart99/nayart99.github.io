@@ -270,12 +270,11 @@ function sendWhatsAppTo(phone, text) {
   console.log('TextMeBot to +' + p + ': HTTP ' + r.getResponseCode() + ' ' + body);
   return r.getResponseCode() < 300 && !/error|invalid|not (allowed|registered|connected)|limit|expired|trial period is over|subscribe/i.test(body);
 }
-/** Run from the editor: sends a test WhatsApp to the phone of the newest order and logs TextMeBot's answer. */
+/** Run from the editor: sends a test WhatsApp (to TEST_PHONE, else the owner's WHATSAPP_PHONE) and logs TextMeBot's answer. */
 function testCustomerWhatsApp() {
-  const sh = sheet(book(), 'Orders', ORDERS_HEADERS), v = sh.getRange(sh.getLastRow(), 1, 1, ORDERS_HEADERS.length).getValues()[0];
-  const phone = String(v[C['Phone']]).replace(/^'/, '');
-  console.log('Newest order ' + v[C['Order ID']] + ' – phone ' + phone + ' – TEXTMEBOT_KEY set: ' + !!cfg('TEXTMEBOT_KEY'));
-  const ok = sendWhatsAppTo(phone, '✅ تجربة من NAY ART: رسالة تأكيد الأوردر للعميل شغالة.');
+  const phone = String(cfg('TEST_PHONE') || cfg('WHATSAPP_PHONE') || '');
+  console.log('Test to ' + phone + ' – TEXTMEBOT_KEY set: ' + !!cfg('TEXTMEBOT_KEY'));
+  const ok = sendWhatsAppTo(phone, '✅ تجربة من NAY ART: رسايل الواتساب للعملاء شغالة.\n' + DASHBOARD_URL);
   console.log('sent ok: ' + ok);
 }
 function messageCustomer(o, hasCustom) {

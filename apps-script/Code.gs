@@ -364,7 +364,10 @@ function waFindOrder(phone) {
 }
 function waInbound(e) {
   if (String(e.parameter.wh) !== cfg('WA_HOOK_SECRET')) return { ok: false };
-  let d = {}; try { d = JSON.parse(e.postData.contents); } catch (err) { d = e.parameter || {}; }
+  const raw = String((e.postData && e.postData.contents) || '').slice(0, 400);
+  let d = {}; try { d = JSON.parse(raw); } catch (err) { d = e.parameter || {}; }
+  if (d && d.data && typeof d.data === 'object') d = d.data; // some senders wrap the message
+  if (cfg('WA_HOOK_DEBUG') !== 'off') waLog('hook raw', String(d.from || ''), 'in', (e.postData ? e.postData.type + ' ' : '') + raw);
   const from = egMobile(d.from), msg = String(d.message || d.text || '').slice(0, 500);
   if (!cfg('WA_INBOUND_AT')) PropertiesService.getScriptProperties().setProperty('WA_INBOUND_AT', new Date().toISOString());
   if (!from || !msg || from === egMobile(d.to) || String(d.from_me || d.fromMe || '') === 'true') return { ok: true }; // ignore our own messages
@@ -416,6 +419,13 @@ function waHandle(from, msg) {
     return 'ask_cancel';
   }
   return 'free_text'; // anything else stays in the chat for the team to answer
+}
+/** Run from the editor: last lines of the "WhatsApp log" sheet + webhook state. */
+function waDebug() {
+  console.log('replies active since: ' + (cfg('WA_INBOUND_AT') || 'never'));
+  const sh = book().getSheetByName('WhatsApp log'); if (!sh || sh.getLastRow() < 2) { console.log('no log yet'); return; }
+  const n = Math.min(8, sh.getLastRow() - 1);
+  sh.getRange(sh.getLastRow() - n + 1, 1, n, 5).getValues().forEach(function (r) { console.log(Utilities.formatDate(new Date(r[0]), 'Africa/Cairo', 'HH:mm:ss') + ' | ' + r[1] + ' | ' + String(r[2]).replace(/\d{5}(\d{2})$/, '*****$1') + ' | ' + r[3] + ' | ' + String(r[4]).slice(0, 200)); });
 }
 /** Run from the editor: shows the link to paste into TextMeBot's webhook page. */
 function showWhatsAppHook() { console.log('Webhook URL: ' + waHookUrl() + '\nreplies active: ' + !!cfg('WA_INBOUND_AT')); }

@@ -369,7 +369,8 @@ function waInbound(e) {
   let d = {}; try { d = JSON.parse(raw); } catch (err) { d = e.parameter || {}; }
   if (d && d.data && typeof d.data === 'object') d = d.data; // some senders wrap the message
   if (cfg('WA_HOOK_DEBUG') !== 'off') waLog('hook raw', String(d.from || ''), 'in', (e.postData ? e.postData.type + ' ' : '') + raw);
-  const chat = String(d.from || '').trim(), msg = String(d.message || d.text || '').slice(0, 500);
+  const btn = d.button || d.buttonReply || {};
+  const chat = String(d.from || '').trim(), msg = String(d.message || d.text || d.button_text || d.selectedButtonText || btn.text || btn.title || d.selectedButtonId || btn.id || '').slice(0, 500);
   const from = /@lid$/.test(chat) ? (egMobile(d.from_pn || d.phone || d.from_number || '') || chat) : egMobile(chat);
   if (!from || !msg || from === egMobile(d.to) || String(d.from_me || d.fromMe || '') === 'true') return { ok: true }; // ignore our own messages / pings
   if (!cfg('WA_INBOUND_OK')) PropertiesService.getScriptProperties().setProperty('WA_INBOUND_OK', new Date().toISOString()); // a real customer message came through
@@ -419,6 +420,15 @@ function waHandle(chat, msg, name) {
   const say = function (a, en) { sendWhatsAppTo(chat, ar ? a : en, id + ' reply'); };
   const act = function (action, extra) { const x = { id: id, k: orderKey(id), action: action }; Object.keys(extra || {}).forEach(function (k) { x[k] = extra[k]; }); return orderAction(x); };
   waLog('in ' + id, chat, 'in', msg);
+  // the reason for a cancellation (first message after cancelling)
+  if (pending.indexOf('reason:') === 0 && !intent) {
+    cache.remove(ck);
+    const rid = pending.slice(7), rr = findRow(f.sh, rid) || f.r, nc = f.sh.getRange(rr, C['Internal notes'] + 1);
+    nc.setValue((String(nc.getValue() || '') + '\n💬 سبب الإلغاء: ' + msg.slice(0, 300)).trim().slice(0, 4000));
+    sendWhatsApp('💬 سبب إلغاء الأوردر ' + rid + ' (' + (f.v[C['Name']] || '') + '):\n' + msg.slice(0, 300) + '\n' + DASHBOARD_URL);
+    say('شكرًا إنك قولتلنا 🤍 لو حبيت تطلب تاني في أي وقت: nayarts.com', 'Thanks for letting us know 🤍 You can order again anytime at nayarts.com');
+    return 'reason';
+  }
   // waiting for the new address
   if (pending === 'address' && waNorm(msg).length >= 8) {
     cache.remove(ck);
@@ -441,7 +451,7 @@ function waHandle(chat, msg, name) {
   }
   if (intent === 'confirm') {
     const res = act('confirm');
-    if (res.ok) say('✅ شكرًا! أكّدنا الأوردر ' + id + '.\nهنبلغك هنا أول ما يتشحن 🚚', '✅ Thank you! Order ' + id + ' is confirmed.\nWe will let you know here as soon as it ships 🚚');
+    if (res.ok) { say('✅ شكرًا! أكّدنا الأوردر ' + id + '.\nهنبلغك هنا أول ما يتشحن 🚚', '✅ Thank you! Order ' + id + ' is confirmed.\nWe will let you know here as soon as it ships 🚚'); sendWhatsApp('✅ العميل أكّد الأوردر ' + id + '\n' + (f.v[C['Name']] || '') + '\n' + DASHBOARD_URL); }
     return 'confirm';
   }
   if (intent === 'edit') {
@@ -450,9 +460,11 @@ function waHandle(chat, msg, name) {
     return 'ask_address';
   }
   if (intent === 'cancel') {
-    cache.put(ck, 'cancel', 3600);
-    say('متأكد إنك عايز تلغي الأوردر ' + id + '؟\nابعت 3 تاني للتأكيد، أو «لا» لو هتكمّل.', 'Are you sure you want to cancel order ' + id + '?\nSend 3 again to confirm, or "no" to keep it.');
-    return 'ask_cancel';
+    const res = act('cancel', { reason: 'من شات الواتساب' });
+    if (!res.ok) { say('الأوردر مينفعش يتلغي دلوقتي (حالته: ' + status + '). هنكلمك هنا.', 'This order can no longer be cancelled (status: ' + status + '). We will message you here.'); return 'locked'; }
+    cache.put(ck, 'reason:' + id, 86400);
+    say('❌ تم إلغاء الأوردر ' + id + '.\nممكن تقولنا سبب الإلغاء؟ رأيك بيفرق معانا 🤍', '❌ Order ' + id + ' is cancelled.\nCould you tell us why you cancelled? Your feedback matters to us 🤍');
+    return 'cancel';
   }
   return 'free_text'; // anything else stays in the chat for the team to answer
 }

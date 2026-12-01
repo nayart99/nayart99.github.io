@@ -268,6 +268,10 @@ const cfg = { allProducts, site: settings, i18nDefaults: { announce_offer: STRIN
     .seg button[aria-pressed=true]{background:var(--ink);color:#fff;border-color:var(--ink)}
     .a-head{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:16px}
     .a-head small{color:var(--soft)}
+    .a-cal{display:flex;flex-wrap:wrap;align-items:center;gap:8px 12px;margin:-6px 0 16px;padding:10px 12px;border:1px solid var(--line,#e5ddd3);border-radius:12px;background:var(--card,#fff)}
+    .a-cal label{display:flex;align-items:center;gap:6px;font-size:.88rem;color:var(--soft)}
+    .a-cal input{font:inherit;padding:7px 9px;border:1px solid var(--line,#ddd);border-radius:9px;background:#fff;color:inherit}
+    .a-quick{display:flex;gap:6px;flex-wrap:wrap}.a-quick button{font:inherit;font-size:.8rem;padding:6px 10px;border-radius:999px;border:1px solid var(--line,#ddd);background:transparent;cursor:pointer}
     .kpis.k8{grid-template-columns:repeat(4,1fr)}.kpis.k10{grid-template-columns:repeat(5,1fr)}
     .money{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:4px 0 12px}.money>div{background:var(--paper);border:1px solid var(--line);border-radius:12px;padding:12px 14px}
     .money span{display:block;color:var(--soft);font-size:.82rem}.money b{display:block;font-size:1.35rem;margin-top:2px}.money small{color:var(--soft);font-size:.78rem}.money .tot{border-color:var(--wine);background:#FBF3F0}
@@ -409,7 +413,11 @@ const cfg = { allProducts, site: settings, i18nDefaults: { announce_offer: STRIN
       <section id="vAnalytics" hidden>
         <div class="a-head">
           <div class="seg" id="aRange">
-            <button data-r="7">7 أيام</button><button data-r="30" aria-pressed="true">30 يوم</button><button data-r="90">90 يوم</button><button data-r="month">هذا الشهر</button><button data-r="lastmonth">الشهر الماضي</button><button data-r="all">الكل</button>
+            <button data-r="today">اليوم</button><button data-r="yesterday">امبارح</button><button data-r="7">7 أيام</button><button data-r="30" aria-pressed="true">30 يوم</button><button data-r="90">90 يوم</button><button data-r="month">هذا الشهر</button><button data-r="lastmonth">الشهر الماضي</button><button data-r="all">الكل</button><button data-r="custom">📅 اختار الأيام</button>
+          </div>
+          <div class="a-cal" id="aCal" hidden>
+            <label>من <input type="date" id="aFrom" /></label><label>إلى <input type="date" id="aTo" /></label>
+            <span class="a-quick"><button type="button" data-q="0">يوم واحد</button><button type="button" data-q="6">أسبوع</button><button type="button" data-q="13">أسبوعين</button></span>
           </div>
           <small id="aRangeLbl"></small>
         </div>
@@ -612,6 +620,7 @@ const cfg = { allProducts, site: settings, i18nDefaults: { announce_offer: STRIN
     function rangeBounds(r, from, to) {
       const now = new Date(), sod = new Date(now.getFullYear(), now.getMonth(), now.getDate());
       if (r === 'today') return [sod, null];
+      if (r === 'yesterday') return [new Date(sod.getTime() - 864e5), sod];
       if (r === '7' || r === '30' || r === '90') return [new Date(sod.getTime() - (Number(r) - 1) * 864e5), null];
       if (r === 'month') return [new Date(now.getFullYear(), now.getMonth(), 1), null];
       if (r === 'lastmonth') return [new Date(now.getFullYear(), now.getMonth() - 1, 1), new Date(now.getFullYear(), now.getMonth(), 1)];
@@ -773,7 +782,25 @@ const cfg = { allProducts, site: settings, i18nDefaults: { announce_offer: STRIN
       if (view === 'site' && window.NAY_PRODUCTS) window.NAY_PRODUCTS.openSite();
       if (view === 'analytics') renderAnalytics();
     }));
-    $('aRange').addEventListener('click', (e) => { const b = e.target.closest('[data-r]'); if (!b) return; aRange = b.dataset.r; $('aRange').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false')); renderAnalytics(); });
+    const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    $('aRange').addEventListener('click', (e) => {
+      const b = e.target.closest('[data-r]'); if (!b) return; aRange = b.dataset.r;
+      $('aRange').querySelectorAll('button').forEach((x) => x.setAttribute('aria-pressed', x === b ? 'true' : 'false'));
+      $('aCal').hidden = aRange !== 'custom';
+      if (aRange === 'custom' && !$('aFrom').value) { const t = new Date(); $('aTo').value = ymd(t); $('aFrom').value = ymd(new Date(t.getTime() - 6 * 864e5)); }
+      renderAnalytics();
+    });
+    // pick any days from the calendar (from → to); dates after today are not allowed, and a reversed pick is swapped
+    $('aFrom').max = $('aTo').max = ymd(new Date());
+    const calChange = () => {
+      let f = $('aFrom').value, t = $('aTo').value;
+      if (f && t && f > t) { $('aFrom').value = t; $('aTo').value = f; }
+      if (!$('aFrom').value && $('aTo').value) $('aFrom').value = $('aTo').value;
+      if ($('aFrom').value && !$('aTo').value) $('aTo').value = $('aFrom').value;
+      renderAnalytics();
+    };
+    $('aFrom').addEventListener('change', calChange); $('aTo').addEventListener('change', calChange);
+    $('aCal').querySelector('.a-quick').addEventListener('click', (e) => { const q = e.target.closest('[data-q]'); if (!q) return; const end = $('aTo').value ? new Date($('aTo').value + 'T00:00:00') : new Date(); $('aTo').value = ymd(end); $('aFrom').value = ymd(new Date(end.getTime() - Number(q.dataset.q) * 864e5)); calChange(); });
 
     /* ---------- analytics ---------- */
     const niceMax = (v) => { if (v <= 0) return 1; const p = Math.pow(10, Math.floor(Math.log10(v))), f = v / p; return (f <= 1 ? 1 : f <= 2 ? 2 : f <= 5 ? 5 : 10) * p; };
@@ -813,13 +840,13 @@ const cfg = { allProducts, site: settings, i18nDefaults: { announce_offer: STRIN
       return p ? (p.name.en || p.name.ar) : decodeURIComponent(path);
     }
     async function renderVisits(b, live) {
-      const key = aRange, pct = (a, c) => c ? Math.round((a / c) * 1000) / 10 : 0;
+      const key = aRange + (aRange === 'custom' ? $('aFrom').value + '_' + $('aTo').value : ''), pct = (a, c) => c ? Math.round((a / c) * 1000) / 10 : 0;
       let v = visitCache[key];
       if (!v) {
         try { v = await api('visits', { from: b[0] ? b[0].toISOString() : '', to: b[1] ? b[1].toISOString() : '' }); visitCache[key] = v; setTimeout(() => delete visitCache[key], 120000); }
         catch (e) { $('vsKpis').innerHTML = `<p class="none">${e.message === 'unknown action' ? 'عداد الزيارات محتاج تحديث السيرفر الأول.' : 'تعذّر تحميل الزيارات.'}</p>`; ['vsFunnel', 'vsSources', 'vsDays', 'vsTop', 'vsDevices'].forEach((id) => $(id).innerHTML = ''); return; }
       }
-      if (key !== aRange) return;
+      if (key !== aRange + (aRange === 'custom' ? $('aFrom').value + '_' + $('aTo').value : '')) return;
       const first = v.first ? new Date(v.first) : null;
       if (!first) { $('vsNote').textContent = ''; $('vsKpis').innerHTML = '<p class="none">العداد شغال، وأول ما حد يدخل الموقع الزيارات هتظهر هنا. (زياراتك أنت من الأجهزة اللي فتحت منها الداشبورد مش بتتحسب.)</p>'; ['vsFunnel', 'vsSources', 'vsDays', 'vsTop', 'vsDevices'].forEach((id) => $(id).innerHTML = '<p class="none">لسه مفيش زيارات</p>'); return; }
       // orders counted against visits only from the day the counter started
@@ -857,7 +884,7 @@ const cfg = { allProducts, site: settings, i18nDefaults: { announce_offer: STRIN
     }
 
     function renderAnalytics() {
-      const b = rangeBounds(aRange);
+      const b = rangeBounds(aRange, $('aFrom').value, $('aTo').value);
       const inP = orders.filter((o) => inRange(o, b)), live = inP.filter((o) => o.status !== 'ملغي');
       renderVisits(b, live);
       let prev = null;
@@ -887,7 +914,8 @@ const cfg = { allProducts, site: settings, i18nDefaults: { announce_offer: STRIN
       ].join('');
       $('aKpis').className = 'kpis k10';
       const endD = b[1] ? new Date(b[1].getTime() - 864e5) : new Date();
-      $('aRangeLbl').textContent = b[0] ? `${b[0].toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' })} – ${endD.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', year: 'numeric' })}${prev ? ' · النسب مقارنة بالفترة السابقة' : ''}` : 'كل الطلبات';
+      const oneDay = b[0] && b[0].toDateString() === endD.toDateString();
+      $('aRangeLbl').textContent = b[0] ? `${oneDay ? b[0].toLocaleDateString('ar-EG', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : b[0].toLocaleDateString('ar-EG', { day: 'numeric', month: 'short' }) + ' – ' + endD.toLocaleDateString('ar-EG', { day: 'numeric', month: 'short', year: 'numeric' })}${prev ? ' · النسب مقارنة بالفترة السابقة' : ''}` : 'كل الطلبات';
 
       // time series (daily, or weekly for long spans)
       let start = b[0] || (live.length ? new Date(Math.min(...live.map((o) => +new Date(o.date)))) : new Date());
